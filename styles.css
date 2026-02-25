@@ -1,0 +1,70 @@
+:root {
+  --erp-space-module: 1.5rem;
+  --erp-space-card: 1.25rem;
+}
+
+.erp-main {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.module-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--erp-space-module);
+}
+
+.metric-card {
+  border-radius: 0.75rem;
+  border: 1px solid rgb(226 232 240);
+  padding: 1rem;
+}
+
+.metric-label {
+  font-size: 11px;
+  line-height: 1rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.metric-value {
+  margin-top: 0.5rem;
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  font-weight: 700;
+}
+
+.erp-main .text-xs {
+  line-height: 1.05rem;
+}
+
+.erp-main .text-sm {
+  line-height: 1.35rem;
+}
+
+.erp-main .text-base {
+  line-height: 1.45rem;
+}
+
+.erp-main .text-lg {
+  line-height: 1.6rem;
+}
+
+.erp-main .text-\[11px\] {
+  line-height: 1rem;
+}
+
+.erp-main .p-6 {
+  padding: var(--erp-space-card);
+}
+
+.erp-main .px-6 {
+  padding-left: var(--erp-space-card);
+  padding-right: var(--erp-space-card);
+}
+
+.erp-main .py-6 {
+  padding-top: var(--erp-space-card);
+  padding-bottom: var(--erp-space-card);
+}
