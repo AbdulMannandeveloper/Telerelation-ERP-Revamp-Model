@@ -13,6 +13,7 @@ export enum Page {
   CLIENT_WORKSPACE = 'client-workspace',
   PROFILE = 'profile',
   CONTRACT = 'contract',
+  EMPLOYMENT_CONTRACTS = 'employment-contracts',
   POLICIES = 'policies',
   UTILIZATION = 'utilization',
   LEAVES_ME = 'leaves-me',
@@ -24,6 +25,8 @@ export enum Page {
   CAREERS = 'careers',
   REPORTS = 'reports',
   PEOPLE = 'people',
+  CONTENT_MANAGER = 'content-manager',
+  TRAINING_ACADEMY = 'training-academy',
 }
 
 export interface NavCategory {

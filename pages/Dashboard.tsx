@@ -66,6 +66,7 @@ interface AnnouncementFormState {
   summary: string;
   tag: string;
   image: string;
+  imageFileName: string;
   audience: AnnouncementAudience;
   recipientKeys: string[];
 }
@@ -208,13 +209,13 @@ const roleActions: Record<UserRole, ActionItem[]> = {
   [UserRole.EMPLOYEE]: [
     { type: 'Leave', title: 'Submit annual leave request', due: 'Today', urgent: false },
     { type: 'Utilization', title: 'Log yesterday utilization', due: 'Today', urgent: true },
-    { type: 'Performance', title: 'Complete review self-rating', due: 'Tomorrow', urgent: false },
+    { type: 'Development', title: 'Complete academy module: Business communication', due: 'Tomorrow', urgent: false },
     { type: 'Policy', title: 'Acknowledge updated travel policy', due: '3 days', urgent: false },
   ],
   [UserRole.MANAGER]: [
     { type: 'Approval', title: 'Leave Request: Sarah Ahmed', due: 'Today', urgent: true },
     { type: 'Hiring', title: 'Review shortlisted candidates (2)', due: 'Today', urgent: false },
-    { type: 'Performance', title: 'Submit cycle feedback for team', due: 'Tomorrow', urgent: true },
+    { type: 'Development', title: 'Assign training plan for new joiner', due: 'Tomorrow', urgent: true },
     { type: 'Utilization', title: 'Approve pending timesheet entries', due: '2 days', urgent: false },
   ],
   [UserRole.HR]: [
@@ -226,7 +227,7 @@ const roleActions: Record<UserRole, ActionItem[]> = {
   [UserRole.ADMIN]: [
     { type: 'Governance', title: 'Approve org-wide policy update', due: 'Today', urgent: true },
     { type: 'Finance', title: 'Review client billing exceptions', due: 'Today', urgent: false },
-    { type: 'Performance', title: 'Validate cycle close-out report', due: 'Tomorrow', urgent: false },
+    { type: 'Delivery', title: 'Review module rollout checklist', due: 'Tomorrow', urgent: false },
     { type: 'People Ops', title: 'Confirm structure change request', due: '2 days', urgent: true },
   ],
   [UserRole.CLIENT]: [
@@ -241,14 +242,14 @@ const roleSchedules: Record<UserRole, ScheduleItem[]> = {
   [UserRole.EMPLOYEE]: [
     { id: 'emp-1', title: 'Daily standup', detail: 'Engineering team sync', when: '10:00 AM', bucket: 'today' },
     { id: 'emp-2', title: 'Submit leave plan', detail: 'Annual leave for April', when: '4:00 PM', bucket: 'today' },
-    { id: 'emp-3', title: 'Performance check-in', detail: 'Self review due', when: 'Tomorrow', bucket: 'upcoming' },
+    { id: 'emp-3', title: 'Learning block', detail: 'Academy: critical thinking', when: 'Tomorrow', bucket: 'upcoming' },
     { id: 'emp-4', title: 'Policy deadline', detail: 'Travel policy acknowledgement', when: 'In 3 days', bucket: 'upcoming' },
   ],
   [UserRole.MANAGER]: [
     { id: 'mgr-1', title: 'Team sync', detail: 'Weekly planning with squad', when: '9:30 AM', bucket: 'today' },
     { id: 'mgr-2', title: 'Approval window', detail: '2 leave requests pending', when: '11:00 AM', bucket: 'today' },
     { id: 'mgr-3', title: 'Candidate panel', detail: 'Backend Engineer interviews', when: 'Tomorrow', bucket: 'upcoming' },
-    { id: 'mgr-4', title: 'Performance review', detail: 'Finalize cycle comments', when: 'In 2 days', bucket: 'upcoming' },
+    { id: 'mgr-4', title: 'Development planning', detail: 'Review training plans for team', when: 'In 2 days', bucket: 'upcoming' },
   ],
   [UserRole.HR]: [
     { id: 'hr-1', title: 'Hiring queue review', detail: 'Requisitions and stage updates', when: '10:00 AM', bucket: 'today' },
@@ -260,7 +261,7 @@ const roleSchedules: Record<UserRole, ScheduleItem[]> = {
     { id: 'adm-1', title: 'Ops review', detail: 'Cross-module health review', when: '9:00 AM', bucket: 'today' },
     { id: 'adm-2', title: 'Executive sync', detail: 'Delivery and risk update', when: '3:00 PM', bucket: 'today' },
     { id: 'adm-3', title: 'Finance checkpoint', detail: 'Billing and collections summary', when: 'Tomorrow', bucket: 'upcoming' },
-    { id: 'adm-4', title: 'Performance governance', detail: 'Cycle closure review', when: 'In 2 days', bucket: 'upcoming' },
+    { id: 'adm-4', title: 'Governance checkpoint', detail: 'Access control and audit review', when: 'In 2 days', bucket: 'upcoming' },
   ],
   [UserRole.CLIENT]: [
     { id: 'cli-1', title: 'Team availability review', detail: 'Upcoming leaves for assigned team', when: '10:30 AM', bucket: 'today' },
@@ -275,6 +276,7 @@ const createEmptyAnnouncementForm = (): AnnouncementFormState => ({
   summary: '',
   tag: '',
   image: '',
+  imageFileName: '',
   audience: 'all',
   recipientKeys: recipientKeysForAudience('all'),
 });
@@ -299,6 +301,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ userRole, userId }) => {
   const [announcementForm, setAnnouncementForm] = useState<AnnouncementFormState>(createEmptyAnnouncementForm);
   const [announcementErrors, setAnnouncementErrors] = useState<Record<string, string>>({});
   const [announcementStep, setAnnouncementStep] = useState<AnnouncementStep>(1);
+  const [imageInputKey, setImageInputKey] = useState(1);
 
   const actionItems = useMemo(() => roleActions[role] || roleActions[UserRole.EMPLOYEE], [role]);
   const scheduleItems = useMemo(() => roleSchedules[role] || roleSchedules[UserRole.EMPLOYEE], [role]);
@@ -428,7 +431,34 @@ export const Dashboard: React.FC<DashboardProps> = ({ userRole, userId }) => {
     setAnnouncementForm(createEmptyAnnouncementForm());
     setAnnouncementErrors({});
     setAnnouncementStep(1);
+    setImageInputKey((prev) => prev + 1);
     pushToast(`Announcement published to ${audienceDetails[announcementForm.audience].label.toLowerCase()} audience.`, 'success');
+  };
+
+  const handleAnnouncementImageUpload = async (file: File | null) => {
+    if (!file) {
+      setAnnouncementForm((prev) => ({ ...prev, image: '', imageFileName: '' }));
+      return;
+    }
+
+    if (!file.type.startsWith('image/')) {
+      pushToast('Please upload a valid image file.', 'error');
+      return;
+    }
+
+    if (file.size > 3.5 * 1024 * 1024) {
+      pushToast('Please upload an image smaller than 3.5MB for the demo.', 'error');
+      return;
+    }
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image.'));
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.readAsDataURL(file);
+    });
+
+    setAnnouncementForm((prev) => ({ ...prev, image: dataUrl, imageFileName: file.name }));
   };
 
   return (
@@ -730,13 +760,41 @@ export const Dashboard: React.FC<DashboardProps> = ({ userRole, userId }) => {
                         </div>
 
                         <div>
-                          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Image URL (optional)</label>
-                          <input
-                            value={announcementForm.image}
-                            onChange={(event) => setAnnouncementForm((prev) => ({ ...prev, image: event.target.value }))}
-                            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                            placeholder="https://..."
-                          />
+                          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Header Image (optional)</label>
+                          <div className="mt-1 rounded-lg border border-slate-200 bg-white p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <input
+                                key={imageInputKey}
+                                type="file"
+                                accept="image/*"
+                                onChange={(event) => void handleAnnouncementImageUpload(event.target.files?.[0] || null)}
+                                className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-slate-800"
+                              />
+                              {!!announcementForm.image && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAnnouncementForm((prev) => ({ ...prev, image: '', imageFileName: '' }));
+                                    setImageInputKey((prev) => prev + 1);
+                                  }}
+                                  className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                              <span className="truncate">{announcementForm.imageFileName ? announcementForm.imageFileName : 'PNG / JPG recommended (max 3.5MB)'}</span>
+                              {!!announcementForm.image && <span className="font-semibold text-emerald-700">Ready</span>}
+                            </div>
+
+                            {!!announcementForm.image && (
+                              <div className="mt-3 overflow-hidden rounded-lg border border-slate-100 bg-slate-50">
+                                <img src={announcementForm.image} alt="Announcement preview" className="h-24 w-full object-cover" />
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>

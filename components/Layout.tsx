@@ -76,7 +76,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
         ],
       },
       {
-        title: 'Growth & Policy',
+        title: 'Career & Development',
         items: [
           {
             label: 'Performance & Development',
@@ -86,6 +86,13 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
             description: 'Goals, reviews, and cycle progress',
           },
           {
+            label: 'Careers & Hiring',
+            page: Page.CAREERS,
+            icon: UserRoundSearch,
+            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
+            description: 'Internal roles and referrals',
+          },
+          {
             label: 'Policies',
             page: Page.POLICIES,
             icon: BookOpen,
@@ -93,32 +100,32 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
             description: 'Company policies and acknowledgements',
           },
           {
-            label: 'Utilization',
+            label: 'Resource Allocation',
             page: Page.UTILIZATION,
             icon: ClipboardCheck,
             roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
-            description: 'Daily effort logs and approvals',
+            description: 'Time tracking across projects',
           },
         ],
       },
     ],
     work: [
       {
-        title: 'Core Ops',
+        title: 'People & Policies',
         items: [
-          {
-            label: 'Manage Leaves',
-            page: Page.LEAVES_WORK,
-            icon: Calendar,
-            roles: [UserRole.MANAGER, UserRole.HR, UserRole.ADMIN, UserRole.CLIENT],
-            description: 'Approvals and leave records',
-          },
           {
             label: 'People',
             page: Page.PEOPLE,
             icon: Users,
             roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
             description: 'Directory and organization structure',
+          },
+          {
+            label: 'Policy Admin',
+            page: Page.POLICIES,
+            icon: BookOpen,
+            roles: [UserRole.HR, UserRole.ADMIN],
+            description: 'Create and update policies',
           },
         ],
       },
@@ -136,27 +143,39 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
             label: 'Careers',
             page: Page.CAREERS,
             icon: UserRoundSearch,
-            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
+            roles: [UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
             description: 'Open roles, candidates, and hiring pipeline',
           },
         ],
       },
       {
-        title: 'Performance & Finance',
+        title: 'Content & Training',
         items: [
           {
-            label: 'Performance & Development',
-            page: Page.PERFORMANCE,
-            icon: Award,
-            roles: [UserRole.MANAGER, UserRole.HR, UserRole.ADMIN, UserRole.CLIENT],
-            description: 'Appraisal queue and cycle health',
+            label: 'Content Manager',
+            page: Page.CONTENT_MANAGER,
+            icon: FileText,
+            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
+            description: 'Case studies, research, and publications',
           },
+          {
+            label: 'Academy',
+            page: Page.TRAINING_ACADEMY,
+            icon: Award,
+            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
+            description: 'Courses, assessments, and certifications',
+          },
+        ],
+      },
+      {
+        title: 'Finance & Client Ops',
+        items: [
           {
             label: 'Finance',
             page: Page.FINANCE,
             icon: Banknote,
             roles: [UserRole.HR, UserRole.ADMIN, UserRole.CLIENT],
-            description: 'Payroll and client billing',
+            description: 'Payroll and client billing workspace',
           },
         ],
       },
@@ -177,8 +196,34 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
       {
         title: 'Control',
         items: [
-          { label: 'People Ops', page: Page.PEOPLE, icon: Users, roles: [UserRole.ADMIN, UserRole.HR, UserRole.MANAGER], description: 'Workforce records and structure' },
-          { label: 'Finance Control', page: Page.FINANCE, icon: Banknote, roles: [UserRole.ADMIN, UserRole.HR], description: 'Payroll and receivables control' },
+          {
+            label: 'Leave Approvals',
+            page: Page.LEAVES_WORK,
+            icon: Calendar,
+            roles: [UserRole.MANAGER, UserRole.HR, UserRole.ADMIN, UserRole.CLIENT],
+            description: 'Approval queue, records, and calendar view',
+          },
+          {
+            label: 'People Ops',
+            page: Page.PEOPLE,
+            icon: Users,
+            roles: [UserRole.ADMIN, UserRole.HR, UserRole.MANAGER],
+            description: 'Workforce records and structure',
+          },
+          {
+            label: 'Finance Control Centre',
+            page: Page.FINANCE,
+            icon: Banknote,
+            roles: [UserRole.ADMIN],
+            description: 'Expenses, AP / AR, and Line of Service view',
+          },
+          {
+            label: 'Employment Contracts',
+            page: Page.EMPLOYMENT_CONTRACTS,
+            icon: FileText,
+            roles: [UserRole.HR, UserRole.ADMIN],
+            description: 'Generate, store, and track contracts',
+          },
         ],
       },
     ],
