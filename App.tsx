@@ -15,6 +15,7 @@ import { EmployeeUtilization } from './pages/EmployeeUtilization';
 import { Policies } from './pages/Policies';
 import { PerformanceDevelopment } from './pages/PerformanceDevelopment';
 import { Profile } from './pages/Profile';
+import { EmploymentContracts } from './pages/EmploymentContracts';
 import { Page, UserRole } from './types';
 
 const roleToUserId: Record<UserRole, number> = {
@@ -52,6 +53,8 @@ const App: React.FC = () => {
         return <Profile userRole={userRole || UserRole.EMPLOYEE} userId={userId} />;
       case Page.CONTRACT:
         return <MyContract userRole={userRole || UserRole.EMPLOYEE} userId={userId} />;
+      case Page.EMPLOYMENT_CONTRACTS:
+        return <EmploymentContracts userRole={userRole || UserRole.EMPLOYEE} userId={userId} />;
       case Page.POLICIES:
         return <Policies userRole={userRole || UserRole.EMPLOYEE} userId={userId} />;
       case Page.UTILIZATION:

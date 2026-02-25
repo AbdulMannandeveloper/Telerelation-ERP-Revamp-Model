@@ -11,10 +11,12 @@ import {
   Plus,
   ShieldCheck,
   X,
+  Edit2,
+  History,
 } from 'lucide-react';
 import { EmptyState, SearchField, SectionCard, SectionHeader } from '../components/ModernUI';
 import { ToastMessage, ToastStack, ToastType } from '../components/ToastStack';
-import { CreatePolicyPayload, PolicyCategory, PolicyRecord, PolicyStatus, PoliciesWorkspaceData, mockPoliciesService } from '../services/mockPoliciesService';
+import { CreatePolicyPayload, PolicyCategory, PolicyRecord, PolicyStatus, PoliciesWorkspaceData, PolicyVersionHistory, PolicyRevision, mockPoliciesService } from '../services/mockPoliciesService';
 import { UserRole } from '../types';
 
 interface PoliciesProps {
@@ -81,6 +83,17 @@ export const Policies: React.FC<PoliciesProps> = ({ userRole, userId }) => {
   const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
 
   const [acknowledgingId, setAcknowledgingId] = useState<number | null>(null);
+
+  const [editingPolicyId, setEditingPolicyId] = useState<number | null>(null);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editForm, setEditForm] = useState<CreatePolicyFormState>(createDefaultForm());
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({});
+  const [editSubmitting, setEditSubmitting] = useState(false);
+
+  const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
+  const [selectedPolicyForHistory, setSelectedPolicyForHistory] = useState<PolicyRecord | null>(null);
+  const [versionHistory, setVersionHistory] = useState<PolicyVersionHistory | null>(null);
+  const [loadingHistory, setLoadingHistory] = useState(false);
 
   const pushToast = (message: string, type: ToastType = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -192,6 +205,77 @@ export const Policies: React.FC<PoliciesProps> = ({ userRole, userId }) => {
       pushToast(err instanceof Error ? err.message : 'Failed to publish policy.', 'error');
     } finally {
       setCreateSubmitting(false);
+    }
+  };
+
+  const openEditDialog = (policy: PolicyRecord) => {
+    setEditingPolicyId(policy.id);
+    setEditForm({
+      title: policy.title,
+      description: policy.description,
+      category: policy.category,
+      effective_date: policy.effective_date,
+      document: policy.document,
+      requires_acknowledgement: policy.requires_acknowledgement,
+    });
+    setEditErrors({});
+    setEditDialogOpen(true);
+  };
+
+  const validateEditForm = () => {
+    const errors: Record<string, string> = {};
+
+    if (!editForm.title.trim()) errors.title = 'Policy title is required.';
+    if (!editForm.description.trim()) errors.description = 'Policy description is required.';
+    if (!editForm.effective_date) errors.effective_date = 'Effective date is required.';
+
+    setEditErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const submitEditPolicy = async () => {
+    if (!workspace?.can_publish || !editingPolicyId) {
+      pushToast('You do not have permission to edit policies.', 'error');
+      return;
+    }
+
+    if (!validateEditForm()) return;
+
+    const payload: CreatePolicyPayload = {
+      title: editForm.title.trim(),
+      description: editForm.description.trim(),
+      category: editForm.category,
+      effective_date: editForm.effective_date,
+      document: editForm.document.trim(),
+      requires_acknowledgement: editForm.requires_acknowledgement,
+    };
+
+    try {
+      setEditSubmitting(true);
+      await mockPoliciesService.editPolicy(userRole, editingPolicyId, payload);
+      pushToast('Policy updated successfully.', 'success');
+      setEditDialogOpen(false);
+      setEditingPolicyId(null);
+      await loadWorkspace();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to update policy.', 'error');
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
+
+  const openVersionHistory = async (policy: PolicyRecord) => {
+    setSelectedPolicyForHistory(policy);
+    setVersionHistoryOpen(true);
+    setLoadingHistory(true);
+
+    try {
+      const history = await mockPoliciesService.getVersionHistory(policy.id);
+      setVersionHistory(history);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to load version history.', 'error');
+    } finally {
+      setLoadingHistory(false);
     }
   };
 
@@ -348,6 +432,22 @@ export const Policies: React.FC<PoliciesProps> = ({ userRole, userId }) => {
                     <Download size={14} /> Download
                   </button>
 
+                  {workspace.can_publish && (
+                    <>
+                      <button
+                        onClick={() => openEditDialog(policy)}
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Edit2 size={14} /> Edit
+                      </button>
+                      <button
+                        onClick={() => openVersionHistory(policy)}
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <History size={14} /> History
+                      </button>
+                    </>
+                  )}
                   {acknowledgementRequired && !isAcknowledged && (
                     <button
                       onClick={() => void acknowledgePolicy(policy.id)}
@@ -473,6 +573,183 @@ export const Policies: React.FC<PoliciesProps> = ({ userRole, userId }) => {
                     {createSubmitting ? 'Publishing...' : 'Publish Policy'}
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editDialogOpen && (
+        <div className="fixed inset-0 z-[79] m-0 p-0 bg-slate-900/45">
+          <div className="min-h-full w-full flex items-center justify-center p-4">
+            <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-xl font-bold text-slate-900">Edit Policy</h3>
+                  <p className="text-sm text-slate-500 mt-1">Update policy details and create new version.</p>
+                </div>
+                <button onClick={() => setEditDialogOpen(false)} className="rounded-full p-2 text-slate-500 hover:bg-slate-100">
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Policy Title</label>
+                  <input
+                    value={editForm.title}
+                    onChange={(event) => setEditForm((prev) => ({ ...prev, title: event.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                  {editErrors.title && <p className="mt-1 text-xs text-rose-600">{editErrors.title}</p>}
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Description</label>
+                  <textarea
+                    rows={4}
+                    value={editForm.description}
+                    onChange={(event) => setEditForm((prev) => ({ ...prev, description: event.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm resize-none"
+                  />
+                  {editErrors.description && <p className="mt-1 text-xs text-rose-600">{editErrors.description}</p>}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Category</label>
+                    <select
+                      value={editForm.category}
+                      onChange={(event) => setEditForm((prev) => ({ ...prev, category: event.target.value as PolicyCategory }))}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    >
+                      {(['HR', 'Security', 'Finance', 'Operations', 'Engineering'] as PolicyCategory[]).map((category) => (
+                        <option key={category} value={category}>
+                          {category}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Effective Date</label>
+                    <input
+                      type="date"
+                      value={editForm.effective_date}
+                      onChange={(event) => setEditForm((prev) => ({ ...prev, effective_date: event.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    />
+                    {editErrors.effective_date && <p className="mt-1 text-xs text-rose-600">{editErrors.effective_date}</p>}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Document URL (optional for mock)</label>
+                  <input
+                    value={editForm.document}
+                    onChange={(event) => setEditForm((prev) => ({ ...prev, document: event.target.value }))}
+                    placeholder="/mock-docs/policy.pdf"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={editForm.requires_acknowledgement}
+                    onChange={(event) =>
+                      setEditForm((prev) => ({
+                        ...prev,
+                        requires_acknowledgement: event.target.checked,
+                      }))
+                    }
+                  />
+                  Require acknowledgement from users
+                </label>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    onClick={() => setEditDialogOpen(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => void submitEditPolicy()}
+                    disabled={editSubmitting}
+                    className="rounded-lg bg-[#002B5C] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-950 disabled:opacity-60"
+                  >
+                    {editSubmitting ? 'Updating...' : 'Update Policy'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {versionHistoryOpen && selectedPolicyForHistory && (
+        <div className="fixed inset-0 z-[78] m-0 p-0 bg-slate-900/45">
+          <div className="min-h-full w-full flex items-center justify-center p-4">
+            <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white">
+                <div>
+                  <h3 className="text-xl font-bold text-slate-900">Version History</h3>
+                  <p className="text-sm text-slate-500 mt-1">{selectedPolicyForHistory.title}</p>
+                </div>
+                <button onClick={() => setVersionHistoryOpen(false)} className="rounded-full p-2 text-slate-500 hover:bg-slate-100">
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-5">
+                {loadingHistory ? (
+                  <div className="space-y-3">
+                    {[1, 2, 3].map((i) => (
+                      <div key={i} className="h-24 rounded-lg bg-slate-100 animate-pulse" />
+                    ))}
+                  </div>
+                ) : versionHistory && versionHistory.revisions.length > 0 ? (
+                  <div className="space-y-3">
+                    {versionHistory.revisions.map((revision: PolicyRevision, index: number) => (
+                      <div key={`${revision.version}-${index}`} className="rounded-lg border border-slate-200 p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3">
+                            <span className="inline-block bg-indigo-100 text-indigo-700 px-3 py-1 rounded-full text-sm font-semibold">
+                              {revision.version}
+                            </span>
+                            <span className="text-xs text-slate-600">
+                              Updated by <strong>{revision.last_modified_by}</strong>
+                            </span>
+                          </div>
+                          <span className="text-xs text-slate-500">{formatDate(revision.uploaded_at)}</span>
+                        </div>
+
+                        <div className="pl-12 space-y-1">
+                          <h4 className="text-sm font-semibold text-slate-800">{revision.title}</h4>
+                          <p className="text-xs text-slate-600 line-clamp-2">{revision.description}</p>
+                          {revision.change_summary && (
+                            <p className="text-xs text-blue-600 pt-1">
+                              <strong>Changes:</strong> {revision.change_summary}
+                            </p>
+                          )}
+                          <div className="pt-2 flex flex-wrap gap-2">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${categoryTone[revision.category]}`}>
+                              {revision.category}
+                            </span>
+                            <span className="text-[10px] text-slate-500 bg-slate-100 rounded-full px-2 py-0.5">
+                              Effective: {formatDate(revision.effective_date)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-8">
+                    <p className="text-sm text-slate-500">No revision history available for this policy.</p>
+                  </div>
+                )}
               </div>
             </div>
           </div>

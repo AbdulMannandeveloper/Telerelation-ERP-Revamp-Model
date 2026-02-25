@@ -226,9 +226,9 @@ export const EmployeeUtilization: React.FC<EmployeeUtilizationProps> = ({ userRo
 
       <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-r from-[#0f172a] to-[#1e3a8a] p-8 text-white shadow-sm">
         <div className="absolute -right-8 -top-10 h-44 w-44 rounded-full bg-indigo-300/20 blur-3xl" />
-        <p className="text-xs uppercase tracking-[0.2em] text-slate-300">Utilization</p>
-        <h1 className="mt-2 text-3xl font-bold">Employee Utilization</h1>
-        <p className="mt-2 max-w-3xl text-sm text-slate-200">{workspace.role_label}. Log effort and review team utilization clearly.</p>
+        <p className="text-xs uppercase tracking-[0.2em] text-slate-300">Resource Allocation</p>
+        <h1 className="mt-2 text-3xl font-bold">Project Time Tracking</h1>
+        <p className="mt-2 max-w-3xl text-sm text-slate-200">{workspace.role_label}. Track how your time is distributed across multiple projects and work categories.</p>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

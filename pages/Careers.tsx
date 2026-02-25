@@ -99,7 +99,8 @@ const applicationStatusLabel: Record<ApplicationStatus, string> = {
 };
 
 const requisitionStatusLabel: Record<RequisitionStatus, string> = {
-  'pending-approval': 'Pending Approval',
+  'pending-los-approval': 'Pending Line of Service',
+  'pending-hr': 'Pending HR Review',
   approved: 'Approved',
   sourcing: 'Sourcing',
   closed: 'Closed',
@@ -200,9 +201,19 @@ const employmentTypeLabel = (value: JobEmploymentType) => {
   return 'Internship';
 };
 
+const getLineOfServiceApprover = (los: string): string => {
+  const approvers: Record<string, string> = {
+    TRBuild: 'Rahim (TRBuild)',
+    TRDev: 'Saad (TRDev)',
+    TRFinance: 'Auraib (TRFinance)',
+  };
+  return approvers[los] || 'Line of Service Lead';
+};
+
 const requisitionActionFor = (status: RequisitionStatus): { next: RequisitionStatus; label: string } | null => {
-  if (status === 'pending-approval') return { next: 'approved', label: 'Approve Requisition' };
-  if (status === 'approved') return { next: 'sourcing', label: 'Move to Sourcing' };
+  if (status === 'pending-los-approval') return { next: 'pending-hr', label: 'Approve (Line of Service)' };
+  if (status === 'pending-hr') return { next: 'approved', label: 'Generate Job Description' };
+  if (status === 'approved') return { next: 'sourcing', label: 'Publish & Move to Sourcing' };
   if (status === 'sourcing') return { next: 'closed', label: 'Close Requisition' };
   return null;
 };
@@ -249,6 +260,12 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
 
   const [requisitionQuery, setRequisitionQuery] = useState('');
   const [selectedRequisitionId, setSelectedRequisitionId] = useState<number | null>(null);
+  const [requisitionActionId, setRequisitionActionId] = useState<number | null>(null);
+  const [showJDDialog, setShowJDDialog] = useState(false);
+  const [generatedJD, setGeneratedJD] = useState('');
+  const [isGeneratingJD, setIsGeneratingJD] = useState(false);
+  const [editableJD, setEditableJD] = useState('');
+  const [jdRequisition, setJDRequisition] = useState<HiringRequisition | null>(null);
 
   const [jobQuery, setJobQuery] = useState('');
   const [jobStatusFilter, setJobStatusFilter] = useState<JobStatusFilter>('all');
@@ -273,7 +290,6 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
   const [candidateForm, setCandidateForm] = useState<CandidateFormState>(createDefaultCandidateForm());
   const [candidateFormErrors, setCandidateFormErrors] = useState<Record<string, string>>({});
 
-  const [requisitionActionId, setRequisitionActionId] = useState<number | null>(null);
   const [jobActionId, setJobActionId] = useState<number | null>(null);
   const [applicationActionId, setApplicationActionId] = useState<number | null>(null);
 
@@ -587,6 +603,46 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
     const action = requisitionActionFor(requisition.status);
     if (!action) return;
 
+    // If moving to pending-hr, approve as Line of Service
+    if (action.next === 'pending-hr') {
+      const approver = getLineOfServiceApprover(requisition.line_of_service);
+      try {
+        setRequisitionActionId(requisition.id);
+        await mockCareersService.updateRequisitionStatus(userRole, requisition.id, action.next, approver);
+        pushToast(`Requisition approved by ${approver} and moved to HR queue.`, 'success');
+        await loadWorkspace();
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Failed to update requisition.', 'error');
+      } finally {
+        setRequisitionActionId(null);
+      }
+      return;
+    }
+
+    // If moving from pending-hr to approved, generate AI job description
+    if (action.next === 'approved' && requisition.status === 'pending-hr') {
+      setJDRequisition(requisition);
+      setIsGeneratingJD(true);
+      setShowJDDialog(true);
+      try {
+        const result = await mockCareersService.generateJobDescription(
+          requisition.id,
+          requisition.role_title,
+          requisition.department,
+          '3+ years'
+        );
+        setGeneratedJD(result.description);
+        setEditableJD(result.description);
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Failed to generate job description.', 'error');
+        setShowJDDialog(false);
+      } finally {
+        setIsGeneratingJD(false);
+      }
+      return;
+    }
+
+    // Standard status update
     try {
       setRequisitionActionId(requisition.id);
       await mockCareersService.updateRequisitionStatus(userRole, requisition.id, action.next);
@@ -596,6 +652,19 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
       pushToast(err instanceof Error ? err.message : 'Failed to update requisition.', 'error');
     } finally {
       setRequisitionActionId(null);
+    }
+  };
+
+  const confirmJobDescription = async () => {
+    if (!jdRequisition) return;
+
+    try {
+      await mockCareersService.updateRequisitionStatus(userRole, jdRequisition.id, 'approved');
+      pushToast('Job description saved and requisition approved!', 'success');
+      setShowJDDialog(false);
+      await loadWorkspace();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to approve requisition.', 'error');
     }
   };
 
@@ -1746,6 +1815,94 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AI Job Description Dialog */}
+      {showJDDialog && jdRequisition && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-8 py-6 rounded-t-2xl">
+              <div className="flex items-center gap-3">
+                <Sparkles className="w-6 h-6" />
+                <div>
+                  <h2 className="text-2xl font-bold">AI-Generated Job Description</h2>
+                  <p className="text-sm text-white/80 mt-1">Review and edit the AI-generated description for {jdRequisition.role_title}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-8 py-6 space-y-6">
+              {isGeneratingJD ? (
+                <div className="flex flex-col items-center justify-center py-12">
+                  <div className="w-16 h-16 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4" />
+                  <p className="text-gray-600 font-medium">Generating job description with AI...</p>
+                  <p className="text-sm text-gray-500 mt-2">Analyzing role requirements and creating compelling content</p>
+                </div>
+              ) : (
+                <>
+                  <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+                    <div className="flex items-start gap-3">
+                      <Sparkles className="w-5 h-5 text-blue-600 mt-0.5" />
+                      <div>
+                        <h3 className="font-semibold text-blue-900">AI-Powered Description</h3>
+                        <p className="text-sm text-blue-700 mt-1">
+                          This job description was generated using AI based on the role title, department, and requirements. Feel free to edit it before publishing.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-sm font-semibold text-gray-700 mb-2 block">Job Description</label>
+                    <textarea
+                      value={editableJD}
+                      onChange={(e) => setEditableJD(e.target.value)}
+                      rows={16}
+                      className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none font-mono text-sm"
+                      placeholder="Edit the job description here..."
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-gray-50 rounded-xl p-4">
+                    <div>
+                      <p className="text-xs text-gray-500 font-medium">Role</p>
+                      <p className="text-sm font-semibold text-gray-900 mt-1">{jdRequisition.role_title}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500 font-medium">Department</p>
+                      <p className="text-sm font-semibold text-gray-900 mt-1">{jdRequisition.department}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500 font-medium">Line of Service</p>
+                      <p className="text-sm font-semibold text-gray-900 mt-1">{jdRequisition.line_of_service}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500 font-medium">Budget</p>
+                      <p className="text-sm font-semibold text-gray-900 mt-1">{jdRequisition.budget_range}</p>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-8 py-6 flex justify-end gap-3 rounded-b-2xl">
+              <button
+                onClick={() => setShowJDDialog(false)}
+                disabled={isGeneratingJD}
+                className="px-6 py-2.5 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-100 transition disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void confirmJobDescription()}
+                disabled={isGeneratingJD}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-medium shadow-lg hover:shadow-xl transition disabled:opacity-50"
+              >
+                Save & Approve Requisition
+              </button>
             </div>
           </div>
         </div>

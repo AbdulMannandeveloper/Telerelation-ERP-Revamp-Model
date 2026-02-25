@@ -160,6 +160,17 @@ const formatMoney = (value: number, currency: string) =>
     maximumFractionDigits: 0,
   }).format(value);
 
+export interface AllContractsListItem {
+  employee_id: number;
+  employee_name: string;
+  designation: string;
+  contract_type: string;
+  status: string;
+  start_date: string;
+  end_date: string | null;
+  renewal_due_days: number | null;
+}
+
 export const mockContractService = {
   async getMyContract(userId: number, role: UserRole): Promise<ContractWorkspaceData | null> {
     await wait();
@@ -189,6 +200,106 @@ export const mockContractService = {
         data.monthly_base_pay,
         data.compensation_currency
       )}.`,
+    };
+  },
+
+  // HR Functions for Employment Contracts Management
+  async getAllContracts(): Promise<AllContractsListItem[]> {
+    await wait();
+
+    const calculateRenewalDays = (endDate: string | null): number | null => {
+      if (!endDate) return null;
+      const end = new Date(endDate);
+      const today = new Date();
+      const diff = Math.ceil((end.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      return diff;
+    };
+
+    const contracts: AllContractsListItem[] = Object.entries(contractDbByUserId).map(([id, data]) => ({
+      employee_id: Number(id),
+      employee_name: data.employee_name,
+      designation: data.employee_designation,
+      contract_type: data.contract_type,
+      status: data.status,
+      start_date: data.contract_start_date,
+      end_date: data.contract_end_date,
+      renewal_due_days: calculateRenewalDays(data.contract_end_date),
+    }));
+
+    return clone(contracts);
+  },
+
+  async getContractDetails(employeeId: number): Promise<ContractWorkspaceData | null> {
+    await wait();
+    const data = contractDbByUserId[employeeId] || null;
+    return data ? clone(data) : null;
+  },
+
+  async uploadSignedContract(
+    employeeId: number,
+    fileName: string,
+    fileSizeKb: number
+  ): Promise<{ message: string }> {
+    await wait();
+
+    const contract = contractDbByUserId[employeeId];
+    if (!contract) {
+      throw new Error('Contract not found for this employee.');
+    }
+
+    const newDoc: ContractDocument = {
+      id: Date.now(),
+      name: fileName,
+      uploaded_at: new Date().toISOString(),
+      size_kb: fileSizeKb,
+    };
+
+    contract.documents.push(newDoc);
+
+    return {
+      message: `Signed contract "${fileName}" uploaded successfully for ${contract.employee_name}.`,
+    };
+  },
+
+  async createContract(
+    employeeId: number,
+    employeeName: string,
+    designation: string,
+    contractType: 'Permanent' | 'Fixed Term' | 'Contractor',
+    startDate: string,
+    endDate: string | null,
+    probationMonths: number,
+    noticeDays: number,
+    currency: string,
+    basePay: number,
+    allowances: number,
+    clauses: Array<{ title: string; legal_text: string }>
+  ): Promise<{ message: string }> {
+    await wait();
+
+    if (contractDbByUserId[employeeId]) {
+      throw new Error('Contract already exists for this employee.');
+    }
+
+    contractDbByUserId[employeeId] = {
+      employee_name: employeeName,
+      employee_designation: designation,
+      status: 'Active',
+      contract_type: contractType,
+      contract_start_date: startDate,
+      contract_end_date: endDate,
+      probation_months: probationMonths,
+      notice_period_days: noticeDays,
+      compensation_currency: currency,
+      monthly_base_pay: basePay,
+      allowances: allowances,
+      clauses: clauses.map((c, idx) => ({ id: idx + 1, ...c })),
+      documents: [],
+      can_request_update: true,
+    };
+
+    return {
+      message: `Employment contract created successfully for ${employeeName}.`,
     };
   },
 };

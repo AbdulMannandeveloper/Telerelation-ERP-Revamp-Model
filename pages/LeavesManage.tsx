@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, CircleAlert, ClipboardCheck, Filter, Send, XCircle } from 'lucide-react';
+import { CheckCircle2, CircleAlert, ClipboardCheck, Filter, Send, XCircle, ChevronLeft, ChevronRight, AlertTriangle } from 'lucide-react';
 import { EmptyState, SearchField, SectionCard, SectionHeader } from '../components/ModernUI';
 import { ToastMessage, ToastStack, ToastType } from '../components/ToastStack';
 import { WorkspaceLoading } from '../components/WorkspaceLoading';
@@ -15,12 +15,25 @@ interface LeavesManageProps {
 
 type ReviewAction = 'approve' | 'decline';
 type StageFilter = 'all' | 'pending-manager' | 'pending-client' | 'pending-hr' | 'approved' | 'declined';
+type ViewMode = 'queue' | 'calendar';
 
 const isDeclined = (status: string) => ['MD', 'CR', 'D'].includes(status);
 
 const monthKey = (value: string) => {
   const d = new Date(value);
   return `${d.getFullYear()}-${d.getMonth()}`;
+};
+
+const getDaysInMonth = (date: Date) => {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+};
+
+const getFirstDayOfMonth = (date: Date) => {
+  return new Date(date.getFullYear(), date.getMonth(), 1).getDay();
+};
+
+const formatMonthYear = (date: Date) => {
+  return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 };
 
 export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) => {
@@ -34,6 +47,8 @@ export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) 
   const [reviewComment, setReviewComment] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>('queue');
+  const [calendarDate, setCalendarDate] = useState(new Date());
 
   const pushToast = (message: string, type: ToastType = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -103,6 +118,39 @@ export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) 
   }, [workspace, userRole]);
 
   const managedRecords = workspace?.managedRecords || [];
+
+  const teamLeaves = useMemo(() => {
+    return managedRecords.filter((req) => ['P', 'MA', 'CA', 'A'].includes(req.leave_status));
+  }, [managedRecords]);
+
+  const getDateRange = (startStr: string, endStr: string) => {
+    const dates: string[] = [];
+    let current = new Date(startStr);
+    const end = new Date(endStr);
+
+    while (current <= end) {
+      dates.push(current.toISOString().split('T')[0]);
+      current.setDate(current.getDate() + 1);
+    }
+    return dates;
+  };
+
+  const getLeavesForDate = (dateStr: string) => {
+    return teamLeaves.filter((req) => {
+      const range = getDateRange(req.start_date, req.end_date);
+      return range.includes(dateStr);
+    });
+  };
+
+  const getOverlappingTeamMembers = (dateStr: string) => {
+    const leaves = getLeavesForDate(dateStr);
+    const employees = new Set(leaves.map((req) => req.employee_id));
+    return leaves.map((req) => ({
+      name: req.employee_name,
+      status: req.leave_status,
+      leaveDays: getDateRange(req.start_date, req.end_date).length,
+    }));
+  };
   const filteredQueueItems = useMemo(() => {
     const query = queueSearchTerm.trim().toLowerCase();
     if (!query) return queueInfo.items;
@@ -195,12 +243,37 @@ export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) 
         <div className="absolute -right-8 -top-10 h-44 w-44 rounded-full bg-indigo-300/20 blur-3xl" />
         <p className="text-xs uppercase tracking-[0.2em] text-slate-300">Leave Operations</p>
         <h1 className="mt-2 text-3xl font-bold">Leave Management</h1>
-        <p className="text-sm mt-2 text-slate-200 max-w-3xl">Review requests quickly and keep approvals moving.</p>
+        <p className="text-sm mt-2 text-slate-200 max-w-3xl">Review team leave requests with calendar view. See team member overlaps before approving to prevent resource conflicts.</p>
       </div>
 
       <ToastStack toasts={toasts} />
       {loading && <WorkspaceLoading message="Loading leave management workspace..." />}
 
+      <div className="flex items-center gap-2 mb-4">
+        <button
+          onClick={() => setViewMode('queue')}
+          className={`px-4 py-2 rounded-lg font-semibold text-sm transition-colors ${
+            viewMode === 'queue'
+              ? 'bg-[#002B5C] text-white'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+          }`}
+        >
+          Approval Queue
+        </button>
+        <button
+          onClick={() => setViewMode('calendar')}
+          className={`px-4 py-2 rounded-lg font-semibold text-sm transition-colors ${
+            viewMode === 'calendar'
+              ? 'bg-[#002B5C] text-white'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+          }`}
+        >
+          Calendar View
+        </button>
+      </div>
+
+      {viewMode === 'queue' ? (
+        <>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           { label: 'Open Queue', value: dashboardStats.openQueue, tone: 'bg-amber-50 text-amber-700', icon: ClipboardCheck },
@@ -356,53 +429,154 @@ export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) 
           </table>
         </div>
       </SectionCard>
+        </>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1))}
+                className="p-2 rounded-lg hover:bg-slate-100 text-slate-600"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <h3 className="text-lg font-bold text-slate-900 min-w-[200px]">{formatMonthYear(calendarDate)}</h3>
+              <button
+                onClick={() => setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1))}
+                className="p-2 rounded-lg hover:bg-slate-100 text-slate-600"
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="grid grid-cols-7 gap-0 border-b border-slate-200">
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                <div key={day} className="p-3 text-center font-semibold text-sm text-slate-600 bg-slate-50 border-r border-slate-200 last:border-r-0">
+                  {day}
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-0">
+              {Array.from({ length: getFirstDayOfMonth(calendarDate) }).map((_, i) => (
+                <div key={`empty-${i}`} className="min-h-[100px] bg-slate-50 border-r border-b border-slate-200 p-2" />
+              ))}
+
+              {Array.from({ length: getDaysInMonth(calendarDate) }).map((_, dayIndex) => {
+                const day = dayIndex + 1;
+                const dateStr = `${calendarDate.getFullYear()}-${String(calendarDate.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const dayLeaves = getLeavesForDate(dateStr);
+                const approvedCount = dayLeaves.filter((r) => r.leave_status === 'A').length;
+                const pendingCount = dayLeaves.filter((r) => ['P', 'MA', 'CA'].includes(r.leave_status)).length;
+                const hasOverlap = dayLeaves.length > 1;
+
+                return (
+                  <div key={day} className="min-h-[100px] border-r border-b border-slate-200 p-2 bg-white hover:bg-slate-50 cursor-pointer relative">
+                    <div className="font-semibold text-slate-900 text-sm mb-1">{day}</div>
+                    
+                    {hasOverlap && (
+                      <div className="absolute top-1 right-1 flex items-center gap-1 text-xs bg-orange-50 text-orange-700 px-1.5 py-0.5 rounded">
+                        <AlertTriangle size={12} />
+                        {dayLeaves.length}
+                      </div>
+                    )}
+
+                    <div className="space-y-1 text-[10px]">
+                      {approvedCount > 0 && (
+                        <div className="bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded truncate">
+                          {approvedCount} Approved
+                        </div>
+                      )}
+                      {pendingCount > 0 && (
+                        <div className="bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded truncate">
+                          {pendingCount} Pending
+                        </div>
+                      )}
+                      {dayLeaves.length > 0 && (
+                        <div className="text-slate-600 text-[9px] pt-1 space-y-0.5 max-h-[50px] overflow-y-auto">
+                          {dayLeaves.slice(0, 2).map((req, idx) => (
+                            <div key={idx} className="truncate">
+                              <span className="font-medium">{req.employee_name.split(' ')[0]}</span>
+                            </div>
+                          ))}
+                          {dayLeaves.length > 2 && <div className="text-[8px] text-slate-500">+{dayLeaves.length - 2} more</div>}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h3 className="font-semibold text-slate-900 mb-3">Leave Legend</h3>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded bg-emerald-100" />
+                <span className="text-slate-600">Approved Leaves</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded bg-amber-100" />
+                <span className="text-slate-600">Pending Requests</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <AlertTriangle size={12} className="text-orange-600" />
+                <span className="text-slate-600">Team Overlaps</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {reviewTarget && (
         <div className="fixed inset-0 z-[60] m-0 p-0 bg-slate-900/40">
           <div className="absolute inset-0 flex items-center justify-center p-4">
             <div className="w-full max-w-lg bg-white rounded-2xl shadow-xl border border-slate-200 p-5">
-            <h3 className="text-lg font-bold text-slate-900">
-              {reviewTarget.action === 'approve' ? 'Approve Request' : 'Decline Request'}
-            </h3>
-            <p className="text-sm text-slate-500 mt-1">
-              {reviewTarget.request.employee_name} • {reviewTarget.request.leave_type_description}
-            </p>
-            <p className="text-sm text-slate-500">
-              {formatDate(reviewTarget.request.start_date)} - {formatDate(reviewTarget.request.end_date)}
-            </p>
+              <h3 className="text-lg font-bold text-slate-900">
+                {reviewTarget.action === 'approve' ? 'Approve Request' : 'Decline Request'}
+              </h3>
+              <p className="text-sm text-slate-500 mt-1">
+                {reviewTarget.request.employee_name} • {reviewTarget.request.leave_type_description}
+              </p>
+              <p className="text-sm text-slate-500">
+                {formatDate(reviewTarget.request.start_date)} - {formatDate(reviewTarget.request.end_date)}
+              </p>
 
-            <div className="mt-4">
-              <label className="text-xs font-semibold text-slate-500">Review Comment</label>
-              <textarea
-                value={reviewComment}
-                onChange={(e) => setReviewComment(e.target.value)}
-                className="w-full mt-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                rows={4}
-                placeholder="Add context for this decision."
-              />
-            </div>
-
-            {reviewError && (
-              <div className="mt-3 rounded-lg border border-rose-100 bg-rose-50 text-rose-700 px-3 py-2 text-sm">
-                {reviewError}
+              <div className="mt-4">
+                <label className="text-xs font-semibold text-slate-500">Review Comment</label>
+                <textarea
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  className="w-full mt-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  rows={4}
+                  placeholder="Add context for this decision."
+                />
               </div>
-            )}
 
-            <div className="mt-4 flex items-center justify-between">
-              <button type="button" onClick={closeReview} className="px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600">
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={submitReview}
-                disabled={reviewingId === reviewTarget.request.id}
-                className={`px-3 py-2 rounded-lg text-sm font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 ${
-                  reviewTarget.action === 'approve' ? 'bg-emerald-600' : 'bg-rose-600'
-                }`}
-              >
-                <Send size={14} /> Confirm
-              </button>
-            </div>
+              {reviewError && (
+                <div className="mt-3 rounded-lg border border-rose-100 bg-rose-50 text-rose-700 px-3 py-2 text-sm">
+                    {reviewError}
+                </div>
+              )}
+
+              <div className="mt-4 flex items-center justify-between">
+                <button type="button" onClick={closeReview} className="px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={submitReview}
+                  disabled={reviewingId === reviewTarget.request.id}
+                  className={`px-3 py-2 rounded-lg text-sm font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 ${
+                    reviewTarget.action === 'approve' ? 'bg-emerald-600' : 'bg-rose-600'
+                  }`}
+                >
+                  <Send size={14} /> Confirm
+                </button>
+              </div>
             </div>
           </div>
         </div>

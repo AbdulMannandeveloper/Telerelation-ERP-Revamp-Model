@@ -15,6 +15,24 @@ export interface PolicyRecord {
   document: string;
   uploaded_at: string;
   requires_acknowledgement: boolean;
+  last_modified_at?: string;
+  last_modified_by?: string;
+}
+
+export interface PolicyRevision {
+  version: string;
+  title: string;
+  description: string;
+  category: PolicyCategory;
+  effective_date: string;
+  uploaded_at: string;
+  last_modified_by: string;
+  change_summary?: string;
+}
+
+export interface PolicyVersionHistory {
+  policy_id: number;
+  revisions: PolicyRevision[];
 }
 
 export interface PoliciesWorkspaceData {
@@ -116,6 +134,18 @@ let acknowledgementsByUserId: Record<number, number[]> = {
   900: [8001, 8002, 8003, 8004],
 };
 
+let policyRevisionHistory: Record<number, PolicyRevision[]> = {
+  8001: [
+    { version: 'v3.2', title: 'Leave & Attendance Policy', description: 'Defines leave categories, approval flow, attendance expectations, and escalation process.', category: 'HR', effective_date: '2026-01-15', uploaded_at: '2026-01-10T09:20:00Z', last_modified_by: 'People Operations', change_summary: 'Updated leave approval workflow' },
+    { version: 'v3.1', title: 'Leave & Attendance Policy', description: 'Defines leave categories and approval flow.', category: 'HR', effective_date: '2025-11-20', uploaded_at: '2025-11-18T10:15:00Z', last_modified_by: 'People Operations', change_summary: 'Added escalation process' },
+    { version: 'v3.0', title: 'Leave & Attendance Policy', description: 'Defines leave categories.', category: 'HR', effective_date: '2025-09-01', uploaded_at: '2025-08-25T14:30:00Z', last_modified_by: 'Admin', change_summary: 'Initial policy creation' },
+  ],
+  8002: [
+    { version: 'v2.8', title: 'Information Security Standard', description: 'Covers credential handling, device security, incident reporting, and secure development requirements.', category: 'Security', effective_date: '2025-11-01', uploaded_at: '2025-10-20T15:05:00Z', last_modified_by: 'Security Office', change_summary: 'Enhanced incident reporting guidelines' },
+    { version: 'v2.7', title: 'Information Security Standard', description: 'Covers credential handling and device security.', category: 'Security', effective_date: '2025-08-15', uploaded_at: '2025-08-10T09:45:00Z', last_modified_by: 'Security Office', change_summary: 'Added device security section' },
+  ],
+};
+
 const canPublish = (role: UserRole) => role === UserRole.HR || role === UserRole.ADMIN;
 
 const roleLabel = (role: UserRole) => {
@@ -177,6 +207,71 @@ export const mockPoliciesService = {
     acknowledgementsByUserId[userId] = [...existing, policyId];
   },
 
+  async getVersionHistory(policyId: number): Promise<PolicyVersionHistory> {
+    await wait();
+
+    const revisions = clone(policyRevisionHistory[policyId] || []);
+    return {
+      policy_id: policyId,
+      revisions: revisions.sort((a, b) => {
+        const aVersion = parseInt(a.version.substring(1).split('.')[0]);
+        const bVersion = parseInt(b.version.substring(1).split('.')[0]);
+        return bVersion - aVersion;
+      }),
+    };
+  },
+
+  async editPolicy(role: UserRole, policyId: number, payload: CreatePolicyPayload): Promise<PolicyRecord> {
+    await wait();
+
+    if (!canPublish(role)) {
+      throw new Error('You do not have permission to edit policies.');
+    }
+
+    const policyIndex = policiesDb.findIndex((item) => item.id === policyId);
+    if (policyIndex === -1) {
+      throw new Error('Policy not found.');
+    }
+
+    const oldPolicy = policiesDb[policyIndex];
+    const newVersionNumber = (parseFloat(oldPolicy.version.substring(1)) + 0.1).toFixed(1);
+    const nextVersion = `v${newVersionNumber}`;
+
+    // Save old version to history
+    const oldRevision: PolicyRevision = {
+      version: oldPolicy.version,
+      title: oldPolicy.title,
+      description: oldPolicy.description,
+      category: oldPolicy.category,
+      effective_date: oldPolicy.effective_date,
+      uploaded_at: oldPolicy.uploaded_at,
+      last_modified_by: oldPolicy.owner_team,
+    };
+
+    if (!policyRevisionHistory[policyId]) {
+      policyRevisionHistory[policyId] = [];
+    }
+    policyRevisionHistory[policyId].unshift(oldRevision);
+
+    // Update policy
+    const updatedPolicy: PolicyRecord = {
+      ...oldPolicy,
+      title: payload.title.trim(),
+      description: payload.description.trim(),
+      category: payload.category,
+      version: nextVersion,
+      effective_date: payload.effective_date,
+      document: payload.document.trim() || oldPolicy.document,
+      uploaded_at: new Date().toISOString(),
+      requires_acknowledgement: payload.requires_acknowledgement,
+      last_modified_at: new Date().toISOString(),
+      last_modified_by: role === UserRole.ADMIN ? 'Admin' : 'People Operations',
+    };
+
+    policiesDb[policyIndex] = updatedPolicy;
+    return clone(updatedPolicy);
+  },
+
   async publishPolicy(role: UserRole, payload: CreatePolicyPayload): Promise<PolicyRecord> {
     await wait();
 
@@ -199,9 +294,15 @@ export const mockPoliciesService = {
       document: payload.document.trim() || `/mock-docs/policy-${id}.pdf`,
       uploaded_at: new Date().toISOString(),
       requires_acknowledgement: payload.requires_acknowledgement,
+      last_modified_at: new Date().toISOString(),
+      last_modified_by: role === UserRole.ADMIN ? 'Admin' : 'People Operations',
     };
 
     policiesDb = [record, ...policiesDb];
+
+    // Initialize revision history for new policy
+    policyRevisionHistory[id] = [];
+
     return clone(record);
   },
 };

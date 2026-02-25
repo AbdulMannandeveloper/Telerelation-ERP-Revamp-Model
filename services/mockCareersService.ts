@@ -3,8 +3,10 @@ import { UserRole } from '../types';
 export type JobWorkType = 'remote' | 'hybrid' | 'onsite';
 export type JobEmploymentType = 'full-time' | 'part-time' | 'contract' | 'internship';
 export type ApplicationStatus = 'new' | 'in-review' | 'shortlisted' | 'interviewed' | 'offered' | 'rejected';
-export type ApplicantSource = 'LinkedIn' | 'Referral' | 'Direct' | 'Agency';
-export type RequisitionStatus = 'pending-approval' | 'approved' | 'sourcing' | 'closed';
+export type ApplicantSource = 'LinkedIn' | 'Referral' | 'Direct' | 'Agency' | 'Unipile';
+export type RequisitionStatus = 'pending-los-approval' | 'pending-hr' | 'approved' | 'sourcing' | 'closed';
+export type LineOfService = 'TRBuild' | 'TRDev' | 'TRFinance';
+export type InterviewStage = 'technical' | 'behavioral' | 'cultural-fit' | 'final';
 
 export interface CareerDepartment {
   id: number;
@@ -36,6 +38,33 @@ export interface CareerJobOpening {
   hiring_manager_name: string;
 }
 
+export interface CandidateCommunication {
+  id: number;
+  type: 'email' | 'linkedin' | 'call' | 'meeting';
+  subject: string;
+  message: string;
+  sent_by: string;
+  sent_at: string;
+}
+
+export interface CandidateInterview {
+  id: number;
+  stage: InterviewStage;
+  interviewer_name: string;
+  scheduled_at: string;
+  duration_minutes: number;
+  video_recording_url?: string;
+  feedback: string;
+  rating: number;
+  status: 'scheduled' | 'completed' | 'cancelled';
+}
+
+export interface CandidateWorkExperience {
+  company: string;
+  role: string;
+  duration: string;
+}
+
 export interface CareerApplicant {
   id: number;
   name: string;
@@ -48,6 +77,12 @@ export interface CareerApplicant {
   source: ApplicantSource;
   created_at: string;
   referrer_employee_id: number | null;
+  linkedin_url?: string;
+  work_experience?: CandidateWorkExperience[];
+  ai_score?: number;
+  tags?: string[];
+  communications?: CandidateCommunication[];
+  interviews?: CandidateInterview[];
 }
 
 export interface CareerJobApplication {
@@ -74,6 +109,7 @@ export interface HiringRequisition {
   requested_by_type: 'manager' | 'hr' | 'client';
   role_title: string;
   department: string;
+  line_of_service: LineOfService;
   budget_range: string;
   open_positions: number;
   priority: 'Normal' | 'High' | 'Critical';
@@ -81,6 +117,9 @@ export interface HiringRequisition {
   requested_at: string;
   target_start_date: string;
   notes: string;
+  ai_job_description?: string;
+  approved_by_los?: string;
+  approved_by_los_at?: string;
 }
 
 export interface PipelineBucket {
@@ -194,10 +233,11 @@ let requisitionsDb: HiringRequisition[] = [
     requested_by_type: 'manager',
     role_title: 'Senior Frontend Engineer',
     department: 'Engineering',
+    line_of_service: 'TRDev',
     budget_range: '$85k - $105k',
     open_positions: 2,
     priority: 'High',
-    status: 'pending-approval',
+    status: 'pending-los-approval',
     requested_at: '2026-02-19T09:40:00Z',
     target_start_date: '2026-04-15',
     notes: 'Needed for ERP migration and client dashboard modernization.',
@@ -209,13 +249,16 @@ let requisitionsDb: HiringRequisition[] = [
     requested_by_type: 'hr',
     role_title: 'People Operations Specialist',
     department: 'People Operations',
+    line_of_service: 'TRBuild',
     budget_range: '$65k - $80k',
     open_positions: 1,
     priority: 'Normal',
-    status: 'approved',
+    status: 'pending-hr',
     requested_at: '2026-02-10T11:05:00Z',
     target_start_date: '2026-04-01',
     notes: 'Backfill for policy and onboarding operations support.',
+    approved_by_los: 'Rahim (TRBuild)',
+    approved_by_los_at: '2026-02-11T10:00:00Z',
   },
   {
     id: 5103,
@@ -224,6 +267,7 @@ let requisitionsDb: HiringRequisition[] = [
     requested_by_type: 'client',
     role_title: 'Data Reporting Analyst',
     department: 'Finance',
+    line_of_service: 'TRFinance',
     budget_range: '$70/hr - $85/hr',
     open_positions: 1,
     priority: 'Critical',
@@ -231,6 +275,9 @@ let requisitionsDb: HiringRequisition[] = [
     requested_at: '2026-02-05T15:20:00Z',
     target_start_date: '2026-03-20',
     notes: 'Client-facing analyst for weekly reporting and reconciliations.',
+    approved_by_los: 'Auraib (TRFinance)',
+    approved_by_los_at: '2026-02-06T09:15:00Z',
+    ai_job_description: 'Data Reporting Analyst responsible for weekly financial reporting, reconciliations, and client presentation of insights.',
   },
   {
     id: 5104,
@@ -239,6 +286,7 @@ let requisitionsDb: HiringRequisition[] = [
     requested_by_type: 'manager',
     role_title: 'QA Automation Engineer',
     department: 'Quality Assurance',
+    line_of_service: 'TRDev',
     budget_range: '$75k - $92k',
     open_positions: 1,
     priority: 'High',
@@ -246,6 +294,8 @@ let requisitionsDb: HiringRequisition[] = [
     requested_at: '2025-12-16T08:30:00Z',
     target_start_date: '2026-02-01',
     notes: 'Filled internally after organizational transfer.',
+    approved_by_los: 'Saad (TRDev)',
+    approved_by_los_at: '2025-12-17T14:00:00Z',
   },
 ];
 
@@ -955,7 +1005,12 @@ export const mockCareersService = {
     return clone(normalizeApplicationReferences(target));
   },
 
-  async updateRequisitionStatus(role: UserRole, requisitionId: number, nextStatus: RequisitionStatus): Promise<HiringRequisition> {
+  async updateRequisitionStatus(
+    role: UserRole,
+    requisitionId: number,
+    nextStatus: RequisitionStatus,
+    approverName?: string
+  ): Promise<HiringRequisition> {
     await wait();
 
     if (![UserRole.ADMIN, UserRole.HR].includes(role)) {
@@ -969,10 +1024,71 @@ export const mockCareersService = {
 
     target.status = nextStatus;
 
+    if (nextStatus === 'pending-hr' && approverName) {
+      target.approved_by_los = approverName;
+      target.approved_by_los_at = new Date().toISOString();
+      target.notes = `${target.notes} \n\nLine of Service approved by ${approverName}.`;
+    }
+
     if (nextStatus === 'approved') {
-      target.notes = `${target.notes} Approval granted for role activation.`;
+      target.notes = `${target.notes} \n\nHR approval granted for role activation.`;
     }
 
     return clone(target);
+  },
+
+  async generateJobDescription(
+    requisitionId: number,
+    roleTitle: string,
+    department: string,
+    experienceLevel: string
+  ): Promise<{ description: string }> {
+    await wait(600);
+
+    // AI-generated job description simulation
+    const jdTemplate = `We are seeking a talented ${roleTitle} to join our ${department} team. This role requires ${experienceLevel} of experience and will involve driving key initiatives, collaborating with cross-functional teams, and delivering high-impact results.\n\nKey Responsibilities:\n• Lead technical design and implementation of scalable solutions\n• Collaborate with product managers and designers to deliver features\n• Mentor junior team members and contribute to team growth\n• Participate in code reviews and maintain engineering standards\n\nRequired Qualifications:\n• ${experienceLevel} of professional experience in ${department}\n• Strong technical skills and problem-solving abilities\n• Excellent communication and collaboration skills\n• Proven track record of delivering high-quality work`;
+
+    const requisition = requisitionsDb.find((r) => r.id === requisitionId);
+    if (requisition) {
+      requisition.ai_job_description = jdTemplate;
+    }
+
+    return { description: jdTemplate };
+  },
+
+  async scheduleInterview(
+    applicationId: number,
+    stage: InterviewStage,
+    interviewerName: string,
+    scheduledAt: string,
+    durationMinutes: number
+  ): Promise<{ message: string; calendarInvite: string }> {
+    await wait();
+
+    // Simulate creating calendar invite and storing in Drive
+    const calendarInvite = `https://calendar.google.com/event?action=TEMPLATE&text=Interview+${stage}&dates=${scheduledAt}`;
+
+    return {
+      message: `Interview scheduled successfully. Calendar invite sent to hr@telerelation.com and candidate.`,
+      calendarInvite,
+    };
+  },
+
+  async getHiringAnalytics(): Promise<{
+    timeToHireDays: number;
+    funnelConversion: { stage: string; count: number; conversionRate: number }[];
+  }> {
+    await wait();
+
+    return {
+      timeToHireDays: 42,
+      funnelConversion: [
+        { stage: 'Applied', count: 156, conversionRate: 100 },
+        { stage: 'In Review', count: 89, conversionRate: 57 },
+        { stage: 'Shortlisted', count: 34, conversionRate: 22 },
+        { stage: 'Interviewed', count: 18, conversionRate: 12 },
+        { stage: 'Offered', count: 8, conversionRate: 5 },
+      ],
+    };
   },
 };
