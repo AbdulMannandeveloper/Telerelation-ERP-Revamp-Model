@@ -19,6 +19,11 @@ type ViewMode = 'queue' | 'calendar';
 
 const isDeclined = (status: string) => ['MD', 'CR', 'D'].includes(status);
 
+interface DayDetailModalData {
+  date: string;
+  leaves: LeaveRequest[];
+}
+
 const monthKey = (value: string) => {
   const d = new Date(value);
   return `${d.getFullYear()}-${d.getMonth()}`;
@@ -49,6 +54,7 @@ export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) 
   const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('queue');
   const [calendarDate, setCalendarDate] = useState(new Date());
+  const [dayDetailModal, setDayDetailModal] = useState<DayDetailModalData | null>(null);
 
   const pushToast = (message: string, type: ToastType = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -471,37 +477,51 @@ export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) 
                 const approvedCount = dayLeaves.filter((r) => r.leave_status === 'A').length;
                 const pendingCount = dayLeaves.filter((r) => ['P', 'MA', 'CA'].includes(r.leave_status)).length;
                 const hasOverlap = dayLeaves.length > 1;
+                const uniqueEmployees = new Set(dayLeaves.map(r => r.employee_id));
+                const isToday = new Date().toISOString().split('T')[0] === dateStr;
 
                 return (
-                  <div key={day} className="min-h-[100px] border-r border-b border-slate-200 p-2 bg-white hover:bg-slate-50 cursor-pointer relative">
-                    <div className="font-semibold text-slate-900 text-sm mb-1">{day}</div>
+                  <div 
+                    key={day} 
+                    onClick={() => dayLeaves.length > 0 && setDayDetailModal({ date: dateStr, leaves: dayLeaves })}
+                    className={`min-h-[120px] border-r border-b border-slate-200 p-2 relative transition-all ${
+                      dayLeaves.length > 0 ? 'bg-white hover:bg-blue-50 cursor-pointer hover:shadow-md' : 'bg-white'
+                    } ${isToday ? 'ring-2 ring-blue-400 ring-inset' : ''} ${hasOverlap ? 'bg-orange-50/30' : ''}`}
+                  >
+                    <div className={`font-semibold text-sm mb-1 ${isToday ? 'text-blue-600' : 'text-slate-900'}`}>
+                      {day}
+                    </div>
                     
                     {hasOverlap && (
-                      <div className="absolute top-1 right-1 flex items-center gap-1 text-xs bg-orange-50 text-orange-700 px-1.5 py-0.5 rounded">
+                      <div className="absolute top-1 right-1 flex items-center gap-1 text-xs bg-orange-500 text-white px-1.5 py-0.5 rounded font-semibold shadow-sm">
                         <AlertTriangle size={12} />
-                        {dayLeaves.length}
+                        {uniqueEmployees.size}
                       </div>
                     )}
 
                     <div className="space-y-1 text-[10px]">
                       {approvedCount > 0 && (
-                        <div className="bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded truncate">
-                          {approvedCount} Approved
+                        <div className="bg-emerald-500 text-white px-1.5 py-0.5 rounded truncate font-medium">
+                          ✓ {approvedCount} Approved
                         </div>
                       )}
                       {pendingCount > 0 && (
-                        <div className="bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded truncate">
-                          {pendingCount} Pending
+                        <div className="bg-amber-500 text-white px-1.5 py-0.5 rounded truncate font-medium">
+                          ⏱ {pendingCount} Pending
                         </div>
                       )}
                       {dayLeaves.length > 0 && (
-                        <div className="text-slate-600 text-[9px] pt-1 space-y-0.5 max-h-[50px] overflow-y-auto">
-                          {dayLeaves.slice(0, 2).map((req, idx) => (
-                            <div key={idx} className="truncate">
-                              <span className="font-medium">{req.employee_name.split(' ')[0]}</span>
+                        <div className="text-slate-700 text-[10px] pt-1 space-y-0.5 max-h-[50px] overflow-y-auto font-medium">
+                          {dayLeaves.slice(0, 3).map((req, idx) => (
+                            <div key={idx} className="truncate bg-slate-100 px-1 rounded">
+                              {req.employee_name.split(' ')[0]}
                             </div>
                           ))}
-                          {dayLeaves.length > 2 && <div className="text-[8px] text-slate-500">+{dayLeaves.length - 2} more</div>}
+                          {dayLeaves.length > 3 && (
+                            <div className="text-[8px] text-slate-600 bg-slate-200 px-1 rounded">
+                              +{dayLeaves.length - 3} more
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -515,19 +535,80 @@ export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) 
             <h3 className="font-semibold text-slate-900 mb-3">Leave Legend</h3>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded bg-emerald-100" />
+                <div className="w-3 h-3 rounded bg-emerald-500" />
                 <span className="text-slate-600">Approved Leaves</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded bg-amber-100" />
+                <div className="w-3 h-3 rounded bg-amber-500" />
                 <span className="text-slate-600">Pending Requests</span>
               </div>
               <div className="flex items-center gap-2">
                 <AlertTriangle size={12} className="text-orange-600" />
-                <span className="text-slate-600">Team Overlaps</span>
+                <span className="text-slate-600">Team Overlaps (Click for details)</span>
               </div>
             </div>
           </div>
+
+          {/* Overlap Warning Summary */}
+          {(() => {
+            const today = new Date();
+            const next30Days = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
+            const overlapDays: { date: string; count: number; employees: string[] }[] = [];
+
+            for (let d = new Date(today); d <= next30Days; d.setDate(d.getDate() + 1)) {
+              const dateStr = d.toISOString().split('T')[0];
+              const dayLeaves = getLeavesForDate(dateStr);
+              const uniqueEmployees = Array.from(new Set(dayLeaves.map(r => r.employee_name)));
+              
+              if (uniqueEmployees.length > 1) {
+                overlapDays.push({
+                  date: dateStr,
+                  count: uniqueEmployees.length,
+                  employees: uniqueEmployees
+                });
+              }
+            }
+
+            if (overlapDays.length > 0) {
+              return (
+                <div className="bg-orange-50 border border-orange-200 rounded-2xl p-5">
+                  <div className="flex items-start gap-3">
+                    <AlertTriangle className="text-orange-600 mt-0.5 flex-shrink-0" size={20} />
+                    <div className="flex-1">
+                      <h3 className="font-semibold text-orange-900 mb-2">Team Overlap Alert: Next 30 Days</h3>
+                      <p className="text-sm text-orange-700 mb-3">
+                        Found {overlapDays.length} day{overlapDays.length !== 1 ? 's' : ''} where multiple team members are off simultaneously.
+                        Review these before approving overlapping requests.
+                      </p>
+                      <div className="space-y-2 max-h-[200px] overflow-y-auto">
+                        {overlapDays.slice(0, 10).map((day, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => setDayDetailModal({ date: day.date, leaves: getLeavesForDate(day.date) })}
+                            className="w-full flex items-center justify-between p-2 bg-white rounded-lg border border-orange-200 hover:border-orange-400 transition-colors text-left"
+                          >
+                            <div>
+                              <p className="text-sm font-semibold text-slate-900">{formatDate(day.date)}</p>
+                              <p className="text-xs text-slate-600">{day.employees.join(', ')}</p>
+                            </div>
+                            <span className="text-xs font-bold text-orange-700 bg-orange-100 px-2 py-1 rounded">
+                              {day.count} off
+                            </span>
+                          </button>
+                        ))}
+                        {overlapDays.length > 10 && (
+                          <p className="text-xs text-orange-600 text-center pt-1">
+                            +{overlapDays.length - 10} more overlap days in the next 30 days
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
         </div>
       )}
 
@@ -576,6 +657,108 @@ export const LeavesManage: React.FC<LeavesManageProps> = ({ userRole, userId }) 
                 >
                   <Send size={14} /> Confirm
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Day Detail Modal */}
+      {dayDetailModal && (
+        <div className="fixed inset-0 z-[60] m-0 p-0 bg-slate-900/40">
+          <div className="absolute inset-0 flex items-center justify-center p-4">
+            <div className="w-full max-w-2xl bg-white rounded-2xl shadow-xl border border-slate-200 max-h-[80vh] overflow-y-auto">
+              <div className="sticky top-0 bg-white border-b border-slate-200 p-5 flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">
+                    {formatDate(dayDetailModal.date)}
+                  </h3>
+                  <p className="text-sm text-slate-500 mt-1">
+                    {dayDetailModal.leaves.length} team member{dayDetailModal.leaves.length !== 1 ? 's' : ''} off this day
+                  </p>
+                </div>
+                <button
+                  onClick={() => setDayDetailModal(null)}
+                  className="p-2 rounded-lg hover:bg-slate-100 text-slate-600"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="p-5">
+                {dayDetailModal.leaves.length > 1 && (
+                  <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-lg flex items-start gap-2">
+                    <AlertTriangle className="text-orange-600 mt-0.5 flex-shrink-0" size={16} />
+                    <div className="text-sm text-orange-700">
+                      <strong>Team Overlap:</strong> Multiple team members are scheduled to be off on this day.
+                      Consider resource impact before approving additional requests.
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-3">
+                  {dayDetailModal.leaves.map((req) => {
+                    const Icon = iconForStatus(req.leave_status);
+                    const totalDays = getDateRange(req.start_date, req.end_date).length;
+                    return (
+                      <div key={req.id} className="border border-slate-200 rounded-xl p-4 hover:border-slate-300 transition-colors">
+                        <div className="flex items-start justify-between gap-3 mb-2">
+                          <div className="flex-1">
+                            <p className="font-semibold text-slate-900">{req.employee_name}</p>
+                            <p className="text-sm text-slate-600 mt-0.5">{req.leave_type_description}</p>
+                          </div>
+                          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${statusColor[req.leave_status]}`}>
+                            <Icon size={12} />
+                            {statusLabel[req.leave_status]}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs mt-3">
+                          <div>
+                            <p className="text-slate-500">Leave Period</p>
+                            <p className="font-medium text-slate-900">
+                              {formatDate(req.start_date)} - {formatDate(req.end_date)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-500">Total Days</p>
+                            <p className="font-medium text-slate-900">{totalDays} day{totalDays !== 1 ? 's' : ''}</p>
+                          </div>
+                        </div>
+
+                        {getRequestNote(req) && (
+                          <div className="mt-3 pt-3 border-t border-slate-100">
+                            <p className="text-xs text-slate-500 mb-1">Note:</p>
+                            <p className="text-sm text-slate-700">{getRequestNote(req)}</p>
+                          </div>
+                        )}
+
+                        {['P', 'MA', 'CA'].includes(req.leave_status) && (
+                          <div className="mt-3 flex gap-2">
+                            <button
+                              onClick={() => {
+                                setDayDetailModal(null);
+                                openReview(req, 'approve');
+                              }}
+                              className="flex-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold py-2 hover:bg-emerald-700"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              onClick={() => {
+                                setDayDetailModal(null);
+                                openReview(req, 'decline');
+                              }}
+                              className="flex-1 rounded-lg bg-rose-600 text-white text-xs font-semibold py-2 hover:bg-rose-700"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

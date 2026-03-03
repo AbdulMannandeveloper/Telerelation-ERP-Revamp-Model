@@ -37,21 +37,16 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
   const navMap: Record<ContextType, NavCategory[]> = {
     me: [
       {
-        title: 'Essentials',
+        title: 'Personal',
         items: [
-          { label: 'Dashboard', page: Page.DASHBOARD, icon: LayoutDashboard, description: 'Daily overview' },
+          { label: 'Dashboard', page: Page.DASHBOARD, icon: LayoutDashboard, description: 'My daily overview' },
           {
-            label: 'My Leaves',
+            label: 'Manage Leaves',
             page: Page.LEAVES_ME,
             icon: Calendar,
             roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR],
-            description: 'Request and track personal time off',
+            description: 'Request and track your time off',
           },
-        ],
-      },
-      {
-        title: 'Profile & Records',
-        items: [
           {
             label: 'My Profile',
             page: Page.PROFILE,
@@ -59,6 +54,11 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
             roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.CLIENT],
             description: 'Personal details and records',
           },
+        ],
+      },
+      {
+        title: 'My Records',
+        items: [
           {
             label: 'My Contract',
             page: Page.CONTRACT,
@@ -73,90 +73,76 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
             roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR],
             description: 'Payslips and compensation',
           },
+          {
+            label: 'My Time Tracking',
+            page: Page.UTILIZATION,
+            icon: ClipboardCheck,
+            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR],
+            description: 'Track my hours across projects',
+          },
         ],
       },
       {
-        title: 'Career & Development',
+        title: 'My Development',
         items: [
           {
             label: 'Performance & Development',
             page: Page.PERFORMANCE,
             icon: Award,
-            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
-            description: 'Goals, reviews, and cycle progress',
-          },
-          {
-            label: 'Careers & Hiring',
-            page: Page.CAREERS,
-            icon: UserRoundSearch,
-            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
-            description: 'Internal roles and referrals',
+            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN, UserRole.CLIENT],
+            description: 'My goals, reviews, and progress',
           },
           {
             label: 'Policies',
             page: Page.POLICIES,
             icon: BookOpen,
-            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
-            description: 'Company policies and acknowledgements',
-          },
-          {
-            label: 'Resource Allocation',
-            page: Page.UTILIZATION,
-            icon: ClipboardCheck,
-            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
-            description: 'Time tracking across projects',
+            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR],
+            description: 'Read and acknowledge policies',
           },
         ],
       },
     ],
     work: [
       {
-        title: 'People & Policies',
+        title: 'People & Teams',
         items: [
           {
-            label: 'People',
+            label: 'People Directory',
             page: Page.PEOPLE,
             icon: Users,
-            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
-            description: 'Directory and organization structure',
+            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN, UserRole.CLIENT],
+            description: 'Find colleagues and org structure',
           },
-          {
-            label: 'Policy Admin',
-            page: Page.POLICIES,
-            icon: BookOpen,
-            roles: [UserRole.HR, UserRole.ADMIN],
-            description: 'Create and update policies',
-          },
-        ],
-      },
-      {
-        title: 'Teams & Hiring',
-        items: [
           {
             label: 'My Team',
             page: Page.MANAGER_TEAM,
             icon: Users,
             roles: [UserRole.MANAGER],
-            description: 'People you directly manage',
-          },
-          {
-            label: 'Careers',
-            page: Page.CAREERS,
-            icon: UserRoundSearch,
-            roles: [UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
-            description: 'Open roles, candidates, and hiring pipeline',
+            description: 'Day-to-day team collaboration',
           },
         ],
       },
       {
-        title: 'Content & Training',
+        title: 'Recruitment & Hiring',
+        items: [
+          {
+            label: 'Careers',
+            page: Page.CAREERS,
+            icon: UserRoundSearch,
+            roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
+            description: 'Browse roles, refer candidates, hiring pipeline',
+          },
+        ],
+      },
+      {
+        title: 'Content & Learning',
         items: [
           {
             label: 'Content Manager',
             page: Page.CONTENT_MANAGER,
             icon: FileText,
             roles: [UserRole.EMPLOYEE, UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
-            description: 'Case studies, research, and publications',
+            description: 'Create case studies and publications',
           },
           {
             label: 'Academy',
@@ -168,61 +154,87 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
         ],
       },
       {
-        title: 'Finance & Client Ops',
+        title: 'Operations',
         items: [
           {
-            label: 'Finance',
+            label: 'Resource Allocation',
+            page: Page.UTILIZATION,
+            icon: ClipboardCheck,
+            roles: [UserRole.MANAGER, UserRole.HR, UserRole.ADMIN],
+            description: 'Team time tracking and analytics',
+          },
+          {
+            label: 'Finance Operations',
             page: Page.FINANCE,
             icon: Banknote,
-            roles: [UserRole.ADMIN, UserRole.CLIENT],
-            description: 'Payroll and client billing workspace',
+            roles: [UserRole.HR, UserRole.ADMIN],
+            description: 'Payroll and billing operations',
           },
         ],
       },
       {
-        title: 'Client Portal',
+        title: 'Client Services',
         items: [
           {
             label: 'Client Workspace',
             page: Page.CLIENT_WORKSPACE,
             icon: Briefcase,
             roles: [UserRole.CLIENT],
-            description: 'Billing, team, leave visibility, and hiring tracker',
+            description: 'Billing, team visibility, and hiring',
+          },
+          {
+            label: 'Client Finance',
+            page: Page.FINANCE,
+            icon: Banknote,
+            roles: [UserRole.CLIENT],
+            description: 'Invoices and billing details',
           },
         ],
       },
     ],
     manage: [
       {
-        title: 'Control',
+        title: 'Approvals',
         items: [
           {
             label: 'Leave Approvals',
             page: Page.LEAVES_WORK,
             icon: Calendar,
             roles: [UserRole.MANAGER, UserRole.HR, UserRole.ADMIN, UserRole.CLIENT],
-            description: 'Manage team leaves with calendar view and conflict detection',
+            description: 'Review team leave requests with overlap detection',
           },
+        ],
+      },
+      {
+        title: 'Governance',
+        items: [
           {
-            label: 'People Ops',
+            label: 'People Governance',
             page: Page.PEOPLE,
             icon: Users,
-            roles: [UserRole.ADMIN, UserRole.HR, UserRole.MANAGER],
-            description: 'Workforce records and structure',
+            roles: [UserRole.HR, UserRole.ADMIN],
+            description: 'Workforce planning and structure',
           },
           {
-            label: 'Finance Control Centre',
-            page: Page.FINANCE,
-            icon: Banknote,
-            roles: [UserRole.ADMIN],
-            description: 'Expenses, AP / AR, and Line of Service view',
+            label: 'Performance Management',
+            page: Page.PERFORMANCE,
+            icon: Award,
+            roles: [UserRole.HR, UserRole.ADMIN],
+            description: 'Appraisal cycles, templates, and final scores',
           },
           {
             label: 'Employment Contracts',
             page: Page.EMPLOYMENT_CONTRACTS,
             icon: FileText,
             roles: [UserRole.HR, UserRole.ADMIN],
-            description: 'Generate, store, and track contracts',
+            description: 'Contract generation and governance',
+          },
+          {
+            label: 'Finance Control',
+            page: Page.FINANCE,
+            icon: Banknote,
+            roles: [UserRole.ADMIN],
+            description: 'Financial oversight, AP/AR, expense control',
           },
         ],
       },
@@ -232,7 +244,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, currentPage, onNavigat
   const contextMeta: Record<ContextType, { label: string; icon: typeof Users }> = {
     me: { label: 'Me', icon: Users },
     work: { label: 'Work', icon: Briefcase },
-    manage: { label: 'Manage', icon: Banknote },
+    manage: { label: 'Manage', icon: ClipboardCheck },
   };
 
   const hasAccess = (roles?: UserRole[]) => {

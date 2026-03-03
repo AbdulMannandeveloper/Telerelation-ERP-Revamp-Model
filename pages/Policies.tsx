@@ -95,6 +95,9 @@ export const Policies: React.FC<PoliciesProps> = ({ userRole, userId }) => {
   const [versionHistory, setVersionHistory] = useState<PolicyVersionHistory | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
+  const [viewPolicyOpen, setViewPolicyOpen] = useState(false);
+  const [selectedPolicyForView, setSelectedPolicyForView] = useState<PolicyRecord | null>(null);
+
   const pushToast = (message: string, type: ToastType = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev, { id, type, message }]);
@@ -279,6 +282,11 @@ export const Policies: React.FC<PoliciesProps> = ({ userRole, userId }) => {
     }
   };
 
+  const openViewPolicy = (policy: PolicyRecord) => {
+    setSelectedPolicyForView(policy);
+    setViewPolicyOpen(true);
+  };
+
   if (loading) {
     return (
       <div className="space-y-4">
@@ -415,7 +423,7 @@ export const Policies: React.FC<PoliciesProps> = ({ userRole, userId }) => {
                   <div className="rounded-lg border border-slate-100 bg-slate-50 p-2">
                     <p className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold">Uploaded</p>
                     <p className="text-sm font-semibold text-slate-800 mt-1">{formatDate(policy.uploaded_at)}</p>
-                  </div>
+                  </div>openViewPolicy(policy
                 </div>
 
                 <div className="flex flex-wrap gap-2">
@@ -750,6 +758,160 @@ export const Policies: React.FC<PoliciesProps> = ({ userRole, userId }) => {
                     <p className="text-sm text-slate-500">No revision history available for this policy.</p>
                   </div>
                 )}
+
+      {viewPolicyOpen && selectedPolicyForView && (
+        <div className="fixed inset-0 z-[79] m-0 p-0 bg-slate-900/45">
+          <div className="min-h-full w-full flex items-center justify-center p-4">
+            <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
+                <div className="flex items-center gap-3">
+                  <div className="bg-[#002B5C] p-2 rounded-lg">
+                    <FileText size={20} className="text-white" />
+                  </div>
+                  <div>
+                    <h3 className="text-xl font-bold text-slate-900">{selectedPolicyForView.title}</h3>
+                    <p className="text-sm text-slate-500 mt-0.5">Version {selectedPolicyForView.version}</p>
+                  </div>
+                </div>
+                <button onClick={() => setViewPolicyOpen(false)} className="rounded-full p-2 text-slate-500 hover:bg-slate-100">
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-6">
+                {/* Policy Metadata */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold mb-1">Category</p>
+                    <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${categoryTone[selectedPolicyForView.category]}`}>
+                      {selectedPolicyForView.category}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold mb-1">Status</p>
+                    <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${statusTone[selectedPolicyForView.status]}`}>
+                      {selectedPolicyForView.status}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold mb-1">Effective Date</p>
+                    <p className="text-sm font-semibold text-slate-800">{formatDate(selectedPolicyForView.effective_date)}</p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold mb-1">Owner Team</p>
+                    <p className="text-sm font-semibold text-slate-800">{selectedPolicyForView.owner_team}</p>
+                  </div>
+                </div>
+
+                {/* Policy Description */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+                  <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide mb-3">Policy Overview</h4>
+                  <p className="text-sm text-slate-700 leading-relaxed">{selectedPolicyForView.description}</p>
+                </div>
+
+                {/* Policy Content (Demo) */}
+                <div className="rounded-xl border border-slate-200 p-5 space-y-4">
+                  <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Policy Details</h4>
+                  
+                  <div className="space-y-4 text-sm text-slate-700">
+                    <div>
+                      <h5 className="font-bold text-slate-900 mb-2">1. Purpose</h5>
+                      <p className="leading-relaxed">
+                        This policy establishes guidelines and procedures to ensure compliance with organizational standards and regulatory requirements. 
+                        All employees must familiarize themselves with and adhere to these guidelines.
+                      </p>
+                    </div>
+
+                    <div>
+                      <h5 className="font-bold text-slate-900 mb-2">2. Scope</h5>
+                      <p className="leading-relaxed">
+                        This policy applies to all employees, contractors, and third-party vendors who have access to company resources. 
+                        Compliance is mandatory and subject to review.
+                      </p>
+                    </div>
+
+                    <div>
+                      <h5 className="font-bold text-slate-900 mb-2">3. Key Requirements</h5>
+                      <ul className="list-disc list-inside space-y-1 ml-2">
+                        <li>All personnel must complete required training within 30 days of policy effective date</li>
+                        <li>Regular reviews and updates will be conducted on an annual basis</li>
+                        <li>Non-compliance may result in disciplinary action</li>
+                        <li>Questions should be directed to the policy owner team</li>
+                      </ul>
+                    </div>
+
+                    <div>
+                      <h5 className="font-bold text-slate-900 mb-2">4. Responsibilities</h5>
+                      <p className="leading-relaxed">
+                        Employees are responsible for understanding and adhering to this policy. Managers must ensure their teams 
+                        receive appropriate training and support. The {selectedPolicyForView.owner_team} team maintains oversight and enforcement.
+                      </p>
+                    </div>
+
+                    <div>
+                      <h5 className="font-bold text-slate-900 mb-2">5. Compliance & Enforcement</h5>
+                      <p className="leading-relaxed">
+                        Violations of this policy will be treated seriously and may result in disciplinary action, up to and including 
+                        termination of employment. All incidents must be reported immediately to management or HR.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Document Reference */}
+                <div className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="bg-slate-200 p-2 rounded">
+                        <FileText size={20} className="text-slate-600" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">Official Policy Document</p>
+                        <p className="text-xs text-slate-500 mt-0.5">{selectedPolicyForView.document}</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => pushToast(`Mock download for ${selectedPolicyForView.document}`, 'info')}
+                      className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download size={14} /> Download PDF
+                    </button>
+                  </div>
+                </div>
+
+                {/* Acknowledgement Section */}
+                {selectedPolicyForView.requires_acknowledgement && (
+                  <div className="rounded-xl bg-blue-50 border border-blue-200 p-4">
+                    <div className="flex items-start gap-3">
+                      <ShieldCheck size={20} className="text-blue-600 mt-0.5" />
+                      <div>
+                        <h5 className="font-bold text-blue-900 mb-1">Acknowledgement Required</h5>
+                        <p className="text-sm text-blue-700">
+                          This policy requires your acknowledgement. By acknowledging, you confirm that you have read, 
+                          understood, and agree to comply with this policy.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Metadata Footer */}
+                <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+                  <div>
+                    <span className="font-semibold">Uploaded:</span> {formatDate(selectedPolicyForView.uploaded_at)}
+                  </div>
+                  {selectedPolicyForView.last_modified_at && (
+                    <div>
+                      <span className="font-semibold">Last Modified:</span> {formatDate(selectedPolicyForView.last_modified_at)}
+                      {selectedPolicyForView.last_modified_by && <span> by {selectedPolicyForView.last_modified_by}</span>}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
               </div>
             </div>
           </div>

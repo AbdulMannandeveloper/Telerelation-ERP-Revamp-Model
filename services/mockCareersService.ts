@@ -122,6 +122,24 @@ export interface HiringRequisition {
   approved_by_los_at?: string;
 }
 
+export interface ClientHiringRequest {
+  id: number;
+  client_id: number;
+  client_name: string;
+  role_title: string;
+  department: string;
+  positions_needed: number;
+  budget_code: string;
+  urgency: 'Low' | 'Normal' | 'High' | 'Critical';
+  special_requirements: string;
+  status: 'pending' | 'approved' | 'rejected' | 'requisition_created';
+  requested_at: string;
+  reviewed_at?: string;
+  reviewed_by?: string;
+  rejection_reason?: string;
+  requisition_id?: number;
+}
+
 export interface PipelineBucket {
   status: ApplicationStatus;
   label: string;
@@ -536,6 +554,67 @@ let applicationsDb: CareerJobApplication[] = [
   },
 ];
 
+let clientRequestsDb: ClientHiringRequest[] = [
+  {
+    id: 3001,
+    client_id: 1201,
+    client_name: 'Acme Corp',
+    role_title: 'DevOps Engineer',
+    department: 'Infrastructure',
+    positions_needed: 2,
+    budget_code: 'ACME-INFRA-2026',
+    urgency: 'High',
+    special_requirements: 'Must have AWS certification and Kubernetes experience. Will work directly with our cloud migration team.',
+    status: 'pending',
+    requested_at: '2026-03-01T10:30:00Z',
+  },
+  {
+    id: 3002,
+    client_id: 1202,
+    client_name: 'Beta Solutions',
+    role_title: 'Full Stack Developer',
+    department: 'Software Development',
+    positions_needed: 1,
+    budget_code: 'BETA-DEV-Q1-2026',
+    urgency: 'Normal',
+    special_requirements: 'Need someone with healthcare/HIPAA compliance experience. React and Node.js stack.',
+    status: 'pending',
+    requested_at: '2026-03-02T14:15:00Z',
+  },
+  {
+    id: 3003,
+    client_id: 1203,
+    client_name: 'Gamma Industries',
+    role_title: 'Data Analyst',
+    department: 'Business Intelligence',
+    positions_needed: 1,
+    budget_code: 'GAMMA-ANALYTICS-2026',
+    urgency: 'Critical',
+    special_requirements: 'Strong SQL, PowerBI, and financial reporting skills required. Will handle weekly executive reporting.',
+    status: 'approved',
+    requested_at: '2026-02-25T09:00:00Z',
+    reviewed_at: '2026-02-26T11:30:00Z',
+    reviewed_by: 'Hira Malik',
+    requisition_id: 5103,
+  },
+  {
+    id: 3004,
+    client_id: 1204,
+    client_name: 'Delta Logistics',
+    role_title: 'Project Manager',
+    department: 'Project Management',
+    positions_needed: 1,
+    budget_code: 'DELTA-PM-2026',
+    urgency: 'Low',
+    special_requirements: 'PMP certified, 5+ years experience with supply chain projects. Hybrid work expected.',
+    status: 'rejected',
+    requested_at: '2026-02-20T16:45:00Z',
+    reviewed_at: '2026-02-22T10:00:00Z',
+    reviewed_by: 'Hira Malik',
+    rejection_reason: 'Budget code not yet approved. Please resubmit once finance approves DELTA-PM-2026.',
+  },
+];
+
 const roleSubtitle = (role: UserRole) => {
   if (role === UserRole.ADMIN) return 'End-to-end hiring control across requisitions, roles, and candidate pipeline.';
   if (role === UserRole.HR) return 'Talent operations workspace for hiring decisions and pipeline progression.';
@@ -759,7 +838,7 @@ const scopeData = (userId: number, role: UserRole) => {
     const managerApplicants = applicantsDb.filter((applicant) => applicantIds.has(applicant.id));
 
     return {
-      requisitions: clone(requisitionsDb.filter((requisition) => requisition.requested_by_id === userId || requisition.status === 'pending-approval')),
+      requisitions: clone(requisitionsDb.filter((requisition) => requisition.requested_by_id === userId || requisition.status === 'pending-los-approval')),
       jobs: clone(managerJobs),
       applicants: clone(managerApplicants),
       applications: clone(managerApplications),
@@ -1061,12 +1140,48 @@ export const mockCareersService = {
     stage: InterviewStage,
     interviewerName: string,
     scheduledAt: string,
-    durationMinutes: number
+    durationMinutes: number,
+    interviewerNotes?: string
   ): Promise<{ message: string; calendarInvite: string }> {
     await wait();
 
     // Simulate creating calendar invite and storing in Drive
     const calendarInvite = `https://calendar.google.com/event?action=TEMPLATE&text=Interview+${stage}&dates=${scheduledAt}`;
+
+    const application = applicationsDb.find((item) => item.id === applicationId);
+    if (application) {
+      application.interview_date = scheduledAt;
+      application.updated_at = new Date().toISOString();
+      application.status = 'interviewed';
+      application.notes = interviewerNotes?.trim()
+        ? `${application.notes}\nInterviewer notes: ${interviewerNotes.trim()}`
+        : application.notes;
+
+      const applicant = applicantsDb.find((item) => item.id === application.applicant.id);
+      if (applicant) {
+        if (!applicant.interviews) applicant.interviews = [];
+        applicant.interviews.push({
+          id: Math.floor(Math.random() * 100000),
+          stage,
+          interviewer_name: interviewerName,
+          scheduled_at: scheduledAt,
+          duration_minutes: durationMinutes,
+          feedback: interviewerNotes?.trim() || 'Interview scheduled. Feedback pending.',
+          rating: 0,
+          status: 'scheduled',
+        });
+
+        if (!applicant.communications) applicant.communications = [];
+        applicant.communications.push({
+          id: Math.floor(Math.random() * 100000),
+          type: 'meeting',
+          subject: `${stage} interview scheduled`,
+          message: `Interview with ${interviewerName} scheduled for ${scheduledAt}.`,
+          sent_by: 'System',
+          sent_at: new Date().toISOString(),
+        });
+      }
+    }
 
     return {
       message: `Interview scheduled successfully. Calendar invite sent to hr@telerelation.com and candidate.`,
@@ -1090,5 +1205,263 @@ export const mockCareersService = {
         { stage: 'Offered', count: 8, conversionRate: 5 },
       ],
     };
+  },
+
+  async createRequisition(payload: {
+    requested_by_id: number;
+    requested_by: string;
+    requested_by_type: 'manager' | 'hr' | 'client';
+    role_title: string;
+    department: string;
+    line_of_service: LineOfService;
+    budget_range: string;
+    open_positions: number;
+    priority: 'Normal' | 'High' | 'Critical';
+    target_start_date: string;
+    notes: string;
+  }): Promise<HiringRequisition> {
+    await wait();
+
+    const newRequisition: HiringRequisition = {
+      id: nextNumericId(requisitionsDb),
+      requested_by_id: payload.requested_by_id,
+      requested_by: payload.requested_by,
+      requested_by_type: payload.requested_by_type,
+      role_title: payload.role_title.trim(),
+      department: payload.department,
+      line_of_service: payload.line_of_service,
+      budget_range: payload.budget_range,
+      open_positions: payload.open_positions,
+      priority: payload.priority,
+      status: 'pending-los-approval',
+      requested_at: new Date().toISOString(),
+      target_start_date: payload.target_start_date,
+      notes: payload.notes.trim(),
+    };
+
+    requisitionsDb = [newRequisition, ...requisitionsDb];
+    return clone(newRequisition);
+  },
+
+  async scoutCandidates(query: string, minExperience: number): Promise<{
+    candidates: Array<{
+      name: string;
+      email: string;
+      city: string;
+      linkedin_url: string;
+      years_experience: number;
+      current_role: string;
+      ai_score: number;
+      skills: string[];
+    }>;
+  }> {
+    await wait(800);
+
+    // Simulate Unipile API search
+    const mockCandidates = [
+      {
+        name: 'Zain Malik',
+        email: 'zain.malik@linkedin.com',
+        city: 'Lahore',
+        linkedin_url: 'https://linkedin.com/in/zainmalik',
+        years_experience: 6,
+        current_role: 'Senior Full Stack Engineer',
+        ai_score: 92,
+        skills: ['React', 'Node.js', 'TypeScript', 'System Design'],
+      },
+      {
+        name: 'Fatima Hassan',
+        email: 'fatima.h@linkedin.com',
+        city: 'Karachi',
+        linkedin_url: 'https://linkedin.com/in/fatimahassan',
+        years_experience: 4,
+        current_role: 'Frontend Developer',
+        ai_score: 85,
+        skills: ['React', 'TypeScript', 'UI/UX', 'Figma'],
+      },
+      {
+        name: 'Ahmed Khan',
+        email: 'ahmed.khan@linkedin.com',
+        city: 'Islamabad',
+        linkedin_url: 'https://linkedin.com/in/ahmedkhan',
+        years_experience: 7,
+        current_role: 'Tech Lead',
+        ai_score: 88,
+        skills: ['React', 'Node.js', 'AWS', 'Team Leadership'],
+      },
+    ].filter(c => c.years_experience >= minExperience);
+
+    return { candidates: mockCandidates };
+  },
+
+  async generateLinkedInOutreach(candidateName: string, roleTitle: string, companyName: string): Promise<{ message: string }> {
+    await wait(400);
+
+    const message = `Hi ${candidateName},\n\nI came across your profile and was impressed by your experience. We're currently hiring for a ${roleTitle} role at ${companyName}, and I think you'd be a great fit.\n\nThe role involves working with modern tech stacks and collaborating with talented teams on impactful projects. I'd love to share more details if you're interested.\n\nWould you be open to a quick chat?\n\nBest regards,\nHR Team @ ${companyName}`;
+
+    return { message };
+  },
+
+  async getCandidateProfile(applicantId: number): Promise<CareerApplicant | null> {
+    await wait();
+
+    const applicant = applicantsDb.find(a => a.id === applicantId);
+    if (!applicant) return null;
+
+    // Enrich with additional data
+    const enriched: CareerApplicant = {
+      ...applicant,
+      work_experience: applicant.work_experience || [
+        { company: 'Tech Solutions Ltd', role: applicant.current_role, duration: '2020 - Present' },
+        { company: 'Digital Innovations', role: 'Software Engineer', duration: '2018 - 2020' },
+      ],
+      communications: applicant.communications || [
+        {
+          id: 1,
+          type: 'linkedin',
+          subject: 'Initial Outreach',
+          message: 'Initial LinkedIn connection and role introduction',
+          sent_by: 'Hira Malik',
+          sent_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+        },
+      ],
+      interviews: applicant.interviews || [],
+      tags: applicant.tags || ['strong-technical', 'good-culture-fit'],
+      ai_score: applicant.ai_score || Math.floor(Math.random() * 20) + 80,
+    };
+
+    return clone(enriched);
+  },
+
+  async addCandidateCommunication(
+    applicantId: number,
+    type: 'email' | 'linkedin' | 'call' | 'meeting',
+    subject: string,
+    message: string,
+    sentBy: string
+  ): Promise<{ success: boolean }> {
+    await wait();
+
+    const applicant = applicantsDb.find(a => a.id === applicantId);
+    if (!applicant) throw new Error('Applicant not found');
+
+    const communication: CandidateCommunication = {
+      id: Math.floor(Math.random() * 10000),
+      type,
+      subject,
+      message,
+      sent_by: sentBy,
+      sent_at: new Date().toISOString(),
+    };
+
+    if (!applicant.communications) {
+      applicant.communications = [];
+    }
+    applicant.communications.push(communication);
+
+    return { success: true };
+  },
+
+  async getClientHiringRequests(userRole: UserRole): Promise<ClientHiringRequest[]> {
+    await wait();
+
+    if (userRole === UserRole.CLIENT) {
+      // Clients only see their own requests - mock returns sample
+      return clientRequestsDb.slice(0, 2);
+    }
+
+    // HR and Admin see all requests
+    if ([UserRole.HR, UserRole.ADMIN].includes(userRole)) {
+      return clone(clientRequestsDb);
+    }
+
+    return [];
+  },
+
+  async submitClientHiringRequest(
+    clientId: number,
+    clientName: string,
+    roleTitle: string,
+    department: string,
+    positionsNeeded: number,
+    budgetCode: string,
+    urgency: 'Low' | 'Normal' | 'High' | 'Critical',
+    specialRequirements: string
+  ): Promise<ClientHiringRequest> {
+    await wait();
+
+    const request: ClientHiringRequest = {
+      id: Math.max(...clientRequestsDb.map(r => r.id), 0) + 1,
+      client_id: clientId,
+      client_name: clientName,
+      role_title: roleTitle,
+      department,
+      positions_needed: positionsNeeded,
+      budget_code: budgetCode,
+      urgency,
+      special_requirements: specialRequirements,
+      status: 'pending',
+      requested_at: new Date().toISOString(),
+    };
+
+    clientRequestsDb.push(request);
+    return clone(request);
+  },
+
+  async approveClientHiringRequest(
+    requestId: number,
+    approverName: string,
+    lineOfService: LineOfService = 'TRDev'
+  ): Promise<HiringRequisition> {
+    await wait();
+
+    const request = clientRequestsDb.find(r => r.id === requestId);
+    if (!request) throw new Error('Client request not found');
+
+    // Create internal requisition from approved client request
+    const requisition: HiringRequisition = {
+      id: Math.max(...requisitionsDb.map(r => r.id), 0) + 1,
+      role_title: request.role_title,
+      department: request.department,
+      line_of_service: lineOfService,
+      budget_range: request.budget_code,
+      open_positions: request.positions_needed,
+      priority: request.urgency as 'Normal' | 'High' | 'Critical',
+      status: 'pending-los-approval',
+      requested_by: request.client_name,
+      requested_by_id: request.client_id,
+      requested_by_type: 'client',
+      requested_at: new Date().toISOString(),
+      target_start_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      notes: `Client Request #${requestId}: ${request.special_requirements}`,
+    };
+
+    requisitionsDb.push(requisition);
+
+    // Update client request status
+    request.status = 'requisition_created';
+    request.reviewed_at = new Date().toISOString();
+    request.reviewed_by = approverName;
+    request.requisition_id = requisition.id;
+
+    return clone(requisition);
+  },
+
+  async rejectClientHiringRequest(
+    requestId: number,
+    approverName: string,
+    reason: string
+  ): Promise<{ success: boolean }> {
+    await wait();
+
+    const request = clientRequestsDb.find(r => r.id === requestId);
+    if (!request) throw new Error('Client request not found');
+
+    request.status = 'rejected';
+    request.reviewed_at = new Date().toISOString();
+    request.reviewed_by = approverName;
+    request.rejection_reason = reason;
+
+    return { success: true };
   },
 };

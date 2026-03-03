@@ -23,6 +23,7 @@ import { ToastMessage, ToastStack, ToastType } from '../components/ToastStack';
 import { WorkspaceLoading } from '../components/WorkspaceLoading';
 import {
   AdminAppraisalWorkspace,
+  AdminFinalScoresEntry,
   AppraisalCycle,
   AppraisalResponse,
   AppraisalTemplate,
@@ -56,7 +57,8 @@ type AppraisalTab =
   | 'client-responses'
   | 'admin-templates'
   | 'admin-cycles'
-  | 'admin-records';
+  | 'admin-records'
+  | 'admin-scores';
 
 interface TabItem {
   id: AppraisalTab;
@@ -185,6 +187,11 @@ const getTabs = (role: UserRole): TabItem[] => {
       label: 'Response Records',
       description: 'Search and audit responses across all review types.',
     },
+    {
+      id: 'admin-scores',
+      label: 'Final Scores',
+      description: 'View all employee final scores across all appraisal cycles.',
+    },
   ];
 };
 
@@ -295,6 +302,8 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
   const [managerWorkspace, setManagerWorkspace] = useState<ManagerAppraisalWorkspace | null>(null);
   const [clientWorkspace, setClientWorkspace] = useState<ClientAppraisalWorkspace | null>(null);
   const [adminWorkspace, setAdminWorkspace] = useState<AdminAppraisalWorkspace | null>(null);
+  const [adminScores, setAdminScores] = useState<AdminFinalScoresEntry[] | null>(null);
+  const [adminScoresLoading, setAdminScoresLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AppraisalTab>(getDefaultTab(userRole));
 
@@ -306,6 +315,8 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
   const [recordQuery, setRecordQuery] = useState('');
   const [recordTypeFilter, setRecordTypeFilter] = useState<ReviewerType | 'ALL'>('ALL');
   const [recordStatusFilter, setRecordStatusFilter] = useState<ResponseStatus | 'ALL'>('ALL');
+  const [scoresQuery, setScoresQuery] = useState('');
+  const [selectedScoresCycle, setSelectedScoresCycle] = useState<string>('all');
 
   const [composer, setComposer] = useState<ComposerState>(initialComposerState);
   const [viewResponse, setViewResponse] = useState<AppraisalResponse | null>(null);
@@ -318,6 +329,9 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
   const [templateSubmitting, setTemplateSubmitting] = useState(false);
 
   const [cycleDialogOpen, setCycleDialogOpen] = useState(false);
+  const [selectedPeerRequestCycleId, setSelectedPeerRequestCycleId] = useState<string>('');
+  const [selectedPeerColleagueId, setSelectedPeerColleagueId] = useState<string>('');
+  const [peerRequestSubmitting, setPeerRequestSubmitting] = useState(false);
   const [cycleName, setCycleName] = useState('');
   const [cycleDescription, setCycleDescription] = useState('');
   const [cycleFormOpens, setCycleFormOpens] = useState('');
@@ -329,6 +343,10 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
   const [cycleParticipantQuery, setCycleParticipantQuery] = useState('');
   const [cycleError, setCycleError] = useState<string | null>(null);
   const [cycleSubmitting, setCycleSubmitting] = useState(false);
+  const [managerPeerCycleId, setManagerPeerCycleId] = useState<string>('');
+  const [managerPeerRevieweeId, setManagerPeerRevieweeId] = useState<string>('');
+  const [managerPeerReviewerId, setManagerPeerReviewerId] = useState<string>('');
+  const [managerPeerAssigning, setManagerPeerAssigning] = useState(false);
 
   const tabs = useMemo(() => getTabs(userRole), [userRole]);
 
@@ -385,6 +403,12 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
   useEffect(() => {
     void loadWorkspace();
   }, [userRole, userId]);
+
+  useEffect(() => {
+    if (activeTab === 'admin-scores' && adminScores === null && (userRole === UserRole.ADMIN || userRole === UserRole.HR)) {
+      void loadAdminScores();
+    }
+  }, [activeTab, adminScores, userRole]);
 
   const openComposer = async (input: { cycleId: number; reviewerType: ReviewerType; employeeId: number }) => {
     setComposer({
@@ -574,11 +598,12 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
   const allCycleParticipantsSelected =
     cycleParticipantOptions.length > 0 && cycleParticipants.length === cycleParticipantOptions.length;
   const cycleClientAssignmentsComplete =
-    cycleParticipants.length > 0 &&
-    cycleParticipants.every((participantId) => {
-      const selectedClientId = Number(cycleParticipantClientMap[participantId]);
-      return Number.isInteger(selectedClientId) && cycleClientOptions.some((client) => client.id === selectedClientId);
-    });
+    !cycleReviewDraft.client.enabled ||
+    (cycleParticipants.length > 0 &&
+      cycleParticipants.some((participantId) => {
+        const selectedClientId = Number(cycleParticipantClientMap[participantId]);
+        return Number.isInteger(selectedClientId) && cycleClientOptions.some((client) => client.id === selectedClientId);
+      }));
 
   const resetCycleDialog = () => {
     const defaultTemplateId = activeCycleTemplateOptions[0]?.id?.toString() || '';
@@ -757,20 +782,22 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
       return;
     }
 
-    if (cycleClientOptions.length === 0) {
-      setCycleError('No clients available. Add a client before creating a cycle.');
+    if (cycleReviewDraft.client.enabled && cycleClientOptions.length === 0) {
+      setCycleError('No clients available. Add a client before creating a cycle with client reviews.');
       return;
     }
 
     const participantClientMap: Record<number, number> = {};
     for (const participantId of cycleParticipants) {
       const selectedClient = Number(cycleParticipantClientMap[participantId]);
-      if (!Number.isInteger(selectedClient) || !cycleClientOptions.some((client) => client.id === selectedClient)) {
-        const participant = cycleParticipantOptions.find((row) => row.id === participantId);
-        setCycleError(`Please configure a client for ${participant?.full_name || 'every selected participant'}.`);
-        return;
+      if (Number.isInteger(selectedClient) && cycleClientOptions.some((client) => client.id === selectedClient)) {
+        participantClientMap[participantId] = selectedClient;
       }
-      participantClientMap[participantId] = selectedClient;
+    }
+
+    if (cycleReviewDraft.client.enabled && Object.keys(participantClientMap).length === 0) {
+      setCycleError('Client review is enabled. Map at least one employee to a client or disable client review for this cycle.');
+      return;
     }
 
     const payload: CreateCyclePayload = {
@@ -1040,6 +1067,16 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
     });
   }, [employeeWorkspace, queueQueryValue]);
 
+  const selectedPeerRequestCycle = useMemo(() => {
+    if (!employeeWorkspace || !selectedPeerRequestCycleId) return null;
+    return employeeWorkspace.requestablePeerCycles.find((cycle) => cycle.id === Number(selectedPeerRequestCycleId)) || null;
+  }, [employeeWorkspace, selectedPeerRequestCycleId]);
+
+  const requestablePeerColleagues = useMemo(() => {
+    if (!selectedPeerRequestCycle) return [] as EmployeeSummary[];
+    return selectedPeerRequestCycle.participants.filter((participant) => participant.id !== userId);
+  }, [selectedPeerRequestCycle, userId]);
+
   const managerQueueCards = useMemo(() => {
     if (!managerWorkspace) return [];
 
@@ -1048,6 +1085,22 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
       return entry.cycle.name.toLowerCase().includes(queueQueryValue) || entry.cycle.description.toLowerCase().includes(queueQueryValue);
     });
   }, [managerWorkspace, queueQueryValue]);
+
+  const selectedManagerPeerCycle = useMemo(() => {
+    if (!managerPeerCycleId) return null;
+    return managerQueueCards.find((entry) => entry.cycle.id === Number(managerPeerCycleId)) || null;
+  }, [managerQueueCards, managerPeerCycleId]);
+
+  const managerPeerRevieweeOptions = useMemo(() => {
+    if (!selectedManagerPeerCycle) return [] as EmployeeSummary[];
+    return [...selectedManagerPeerCycle.pendingEmployees, ...selectedManagerPeerCycle.completedEmployees];
+  }, [selectedManagerPeerCycle]);
+
+  const managerPeerReviewerOptions = useMemo(() => {
+    if (!selectedManagerPeerCycle || !managerPeerRevieweeId) return [] as EmployeeSummary[];
+    const revieweeId = Number(managerPeerRevieweeId);
+    return selectedManagerPeerCycle.cycle.participants.filter((employee) => employee.id !== revieweeId);
+  }, [selectedManagerPeerCycle, managerPeerRevieweeId]);
 
   const clientQueueCards = useMemo(() => {
     if (!clientWorkspace) return [];
@@ -1073,6 +1126,114 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
     );
   };
 
+  const submitManagerPeerAssignment = async () => {
+    if (!managerPeerCycleId || !managerPeerRevieweeId || !managerPeerReviewerId) {
+      pushToast('Select cycle, reviewee and peer reviewer.', 'error');
+      return;
+    }
+
+    try {
+      setManagerPeerAssigning(true);
+      await mockPerformanceService.assignPeerNomination(
+        userId,
+        Number(managerPeerCycleId),
+        Number(managerPeerRevieweeId),
+        Number(managerPeerReviewerId)
+      );
+      pushToast('Peer reviewer assigned successfully.', 'success');
+      setManagerPeerReviewerId('');
+      await loadWorkspace();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to assign peer reviewer.', 'error');
+    } finally {
+      setManagerPeerAssigning(false);
+    }
+  };
+
+  const downloadManagerCycleReport = async (cycleId: number, cycleName: string) => {
+    try {
+      const rows = await mockPerformanceService.getManagerCycleReport(userId, cycleId);
+      const header = ['Employee', 'Self Score', 'Manager Score', 'Peer Score', 'Client Score', 'Final Score'];
+      const csvRows = rows.map((row) => [
+        row.employee.full_name,
+        row.selfScore ?? '',
+        row.managerScore ?? '',
+        row.peerScore ?? '',
+        row.clientScore ?? '',
+        row.finalScore,
+      ]);
+
+      const csv = [header, ...csvRows]
+        .map((cols) => cols.map((col) => `"${String(col ?? '').replaceAll('"', '""')}"`).join(','))
+        .join('\n');
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${cycleName.replace(/\s+/g, '_')}_manager_report.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(link.href);
+      pushToast('Report downloaded.', 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to download report.', 'error');
+    }
+  };
+
+  const viewEmployeeFinalScore = async (cycleId: number, employeeId: number, employeeName: string) => {
+    try {
+      const score = await mockPerformanceService.getEmployeeFinalScore(cycleId, employeeId);
+      pushToast(`${employeeName} final score: ${score.finalScore.toFixed(2)}%`, 'info');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to load final score.', 'error');
+    }
+  };
+
+  const loadAdminScores = async () => {
+    setAdminScoresLoading(true);
+    try {
+      const scores = await mockPerformanceService.getAdminFinalScoresDashboard();
+      setAdminScores(scores);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to load admin scores dashboard.', 'error');
+    } finally {
+      setAdminScoresLoading(false);
+    }
+  };
+
+  const downloadAdminCycleReport = async (cycleId: number, cycleName: string) => {
+    try {
+      const rows = await mockPerformanceService.getAdminCycleReport(cycleId);
+      const header = ['Employee', 'Self Score', 'Manager Score', 'Peer Score', 'Client Score', 'Final Score', 'Reviews Complete'];
+      const csvRows = rows.map((row) => [
+        row.employee.full_name,
+        row.selfScore ?? '',
+        row.managerScore ?? '',
+        row.peerScore ?? '',
+        row.clientScore ?? '',
+        row.finalScore,
+        Object.values(row.reviewsCompleted).every(Boolean) ? 'Yes' : 'Pending',
+      ]);
+
+      const csv = [header, ...csvRows]
+        .map((cols) => cols.map((col) => `"${String(col ?? '').replaceAll('"', '""')}"`).join(','))
+        .join('\n');
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${cycleName.replace(/\s+/g, '_')}_admin_report.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(link.href);
+      pushToast('Report downloaded.', 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to download admin report.', 'error');
+    }
+  };
+
   const renderResponseList = (rows: AppraisalResponse[]) => {
     return (
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm">
@@ -1092,6 +1253,12 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
             />
           </div>
         </div>
+
+        {userRole === UserRole.EMPLOYEE && activeTab === 'employee-responses' && (
+          <div className="mx-6 mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+            <span className="font-semibold">Client feedback visibility:</span> Client reviews are not directly visible in employee responses by default. HR/Admin controls release and visibility policy.
+          </div>
+        )}
 
         <div className="p-6 space-y-3">
           {rows.length === 0 && <p className="text-sm text-slate-500">No responses found for current filters.</p>}
@@ -1216,6 +1383,29 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
   const renderEmployeePeer = () => {
     if (!employeeWorkspace) return null;
 
+    const submitPeerReviewRequest = async () => {
+      if (!selectedPeerRequestCycleId) {
+        pushToast('Select a cycle first.', 'error');
+        return;
+      }
+      if (!selectedPeerColleagueId) {
+        pushToast('Select a colleague first.', 'error');
+        return;
+      }
+
+      try {
+        setPeerRequestSubmitting(true);
+        await mockPerformanceService.requestPeerReview(userId, Number(selectedPeerRequestCycleId), Number(selectedPeerColleagueId));
+        pushToast('Peer review request sent successfully.', 'success');
+        setSelectedPeerColleagueId('');
+        await loadWorkspace();
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Failed to request peer review.', 'error');
+      } finally {
+        setPeerRequestSubmitting(false);
+      }
+    };
+
     return (
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm">
         <div className="p-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
@@ -1233,6 +1423,69 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
               className="w-full text-sm bg-transparent outline-none"
             />
           </div>
+        </div>
+
+        <div className="px-6 pt-4">
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
+            <p className="text-sm font-semibold text-indigo-900">Request Review from Colleagues</p>
+            <p className="text-xs text-indigo-700 mt-1">Pick a cycle and colleague you worked with to request peer feedback for your appraisal.</p>
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2">
+              <select
+                value={selectedPeerRequestCycleId}
+                onChange={(event) => {
+                  setSelectedPeerRequestCycleId(event.target.value);
+                  setSelectedPeerColleagueId('');
+                }}
+                className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Select cycle</option>
+                {employeeWorkspace.requestablePeerCycles.map((cycle) => (
+                  <option key={cycle.id} value={cycle.id.toString()}>
+                    {cycle.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={selectedPeerColleagueId}
+                onChange={(event) => setSelectedPeerColleagueId(event.target.value)}
+                disabled={!selectedPeerRequestCycleId}
+                className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm disabled:opacity-60"
+              >
+                <option value="">Select colleague</option>
+                {requestablePeerColleagues.map((employee) => (
+                  <option key={employee.id} value={employee.id.toString()}>
+                    {employee.full_name} • {employee.designation}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                onClick={() => void submitPeerReviewRequest()}
+                disabled={peerRequestSubmitting}
+                className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {peerRequestSubmitting ? 'Requesting...' : 'Request Peer Review'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="px-6 pt-4 space-y-3">
+          <p className="text-sm font-semibold text-slate-900">Reviews Requested From Colleagues</p>
+          {employeeWorkspace.peerRequestedCycles.length === 0 ? (
+            <p className="text-xs text-slate-500">No colleague requests sent yet.</p>
+          ) : (
+            employeeWorkspace.peerRequestedCycles.map((entry) => (
+              <div key={`requested-${entry.cycle.id}`} className="rounded-lg border border-slate-200 p-3">
+                <p className="text-sm font-semibold text-slate-900">{entry.cycle.name}</p>
+                <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                  <span className="inline-flex rounded-full bg-amber-100 px-2 py-1 font-semibold text-amber-700">Pending {entry.pendingEmployees.length}</span>
+                  <span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 font-semibold text-emerald-700">Completed {entry.completedEmployees.length}</span>
+                </div>
+              </div>
+            ))
+          )}
         </div>
 
         <div className="p-6 space-y-4">
@@ -1334,6 +1587,68 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
           </div>
         </div>
 
+        <div className="px-6 pt-4">
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
+            <p className="text-sm font-semibold text-indigo-900">Assign Peer Reviewers</p>
+            <p className="text-xs text-indigo-700 mt-1">Manager can assign peers for employees in the selected cycle.</p>
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-4 gap-2">
+              <select
+                value={managerPeerCycleId}
+                onChange={(event) => {
+                  setManagerPeerCycleId(event.target.value);
+                  setManagerPeerRevieweeId('');
+                  setManagerPeerReviewerId('');
+                }}
+                className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Select cycle</option>
+                {managerQueueCards.map((entry) => (
+                  <option key={entry.cycle.id} value={entry.cycle.id.toString()}>{entry.cycle.name}</option>
+                ))}
+              </select>
+
+              <select
+                value={managerPeerRevieweeId}
+                onChange={(event) => {
+                  setManagerPeerRevieweeId(event.target.value);
+                  setManagerPeerReviewerId('');
+                }}
+                disabled={!managerPeerCycleId}
+                className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm disabled:opacity-60"
+              >
+                <option value="">Select reviewee</option>
+                {managerPeerRevieweeOptions.map((employee) => (
+                  <option key={employee.id} value={employee.id.toString()}>
+                    {employee.full_name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={managerPeerReviewerId}
+                onChange={(event) => setManagerPeerReviewerId(event.target.value)}
+                disabled={!managerPeerRevieweeId}
+                className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm disabled:opacity-60"
+              >
+                <option value="">Select peer reviewer</option>
+                {managerPeerReviewerOptions.map((employee) => (
+                  <option key={employee.id} value={employee.id.toString()}>
+                    {employee.full_name}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                onClick={() => void submitManagerPeerAssignment()}
+                disabled={managerPeerAssigning}
+                className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {managerPeerAssigning ? 'Assigning...' : 'Assign Peer'}
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div className="p-6 space-y-4">
           {managerQueueCards.length === 0 && <p className="text-sm text-slate-500">No manager review cycles available.</p>}
 
@@ -1364,13 +1679,21 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
                           <p className="text-sm font-semibold text-slate-900">{employee.full_name}</p>
                           <p className="text-xs text-slate-500">{employee.designation}</p>
                         </div>
-                        <button
-                          onClick={() => void openComposer({ cycleId: entry.cycle.id, reviewerType: 'MANAGER', employeeId: employee.id })}
-                          disabled={!cycleOpenForEditing(entry.cycle)}
-                          className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          Review
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => void viewEmployeeFinalScore(entry.cycle.id, employee.id, employee.full_name)}
+                            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300"
+                          >
+                            Total Score
+                          </button>
+                          <button
+                            onClick={() => void openComposer({ cycleId: entry.cycle.id, reviewerType: 'MANAGER', employeeId: employee.id })}
+                            disabled={!cycleOpenForEditing(entry.cycle)}
+                            className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            Review
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1391,13 +1714,21 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
                             <p className="text-sm font-semibold text-slate-900">{employee.full_name}</p>
                             <p className="text-xs text-slate-500">{employee.designation}</p>
                           </div>
-                          <button
-                            onClick={() => response && openResponseDetails(response)}
-                            disabled={!response}
-                            className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm hover:border-emerald-300 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <Eye size={12} /> View
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => void viewEmployeeFinalScore(entry.cycle.id, employee.id, employee.full_name)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300"
+                            >
+                              Total Score
+                            </button>
+                            <button
+                              onClick={() => response && openResponseDetails(response)}
+                              disabled={!response}
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm hover:border-emerald-300 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Eye size={12} /> View
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -1820,6 +2151,162 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
     );
   };
 
+  const renderScoresTab = () => {
+    if (adminScoresLoading || adminScores === null) {
+      return <WorkspaceLoading message="Loading final scores dashboard..." />;
+    }
+
+    const cycles = adminWorkspace?.cycles || [];
+    const filteredScores = adminScores.filter((entry) => {
+      const matchesQuery =
+        scoresQuery === '' ||
+        entry.employee.full_name.toLowerCase().includes(scoresQuery.toLowerCase()) ||
+        entry.cycle.name.toLowerCase().includes(scoresQuery.toLowerCase());
+      
+      const matchesCycle = selectedScoresCycle === 'all' || entry.cycle.id === Number(selectedScoresCycle);
+      
+      return matchesQuery && matchesCycle;
+    });
+
+    const groupedByCycle = filteredScores.reduce((acc, entry) => {
+      if (!acc[entry.cycle.id]) {
+        acc[entry.cycle.id] = {
+          cycle: entry.cycle,
+          entries: [],
+        };
+      }
+      acc[entry.cycle.id].entries.push(entry);
+      return acc;
+    }, {} as Record<number, { cycle: typeof filteredScores[0]['cycle']; entries: typeof filteredScores }>);
+
+    return (
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm">
+        <div className="p-6 border-b border-slate-100">
+          <h3 className="text-lg font-bold text-slate-900">Employee Final Scores Dashboard</h3>
+          <p className="text-sm text-slate-500 mt-1">View all employee final scores across all appraisal cycles with completion status.</p>
+        </div>
+
+        <div className="px-6 pt-4 space-y-3">
+          <div className="flex flex-wrap gap-3">
+            <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 flex-1 min-w-[250px]">
+              <Search size={15} className="text-slate-400" />
+              <input
+                value={scoresQuery}
+                onChange={(event) => setScoresQuery(event.target.value)}
+                placeholder="Search by employee or cycle name"
+                className="w-full text-sm bg-transparent outline-none"
+              />
+            </div>
+
+            <select
+              value={selectedScoresCycle}
+              onChange={(event) => setSelectedScoresCycle(event.target.value)}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+            >
+              <option value="all">All Cycles</option>
+              {cycles.map((cycle) => (
+                <option key={cycle.id} value={cycle.id}>
+                  {cycle.name}
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={() => void loadAdminScores()}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:border-slate-300"
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-6">
+          {Object.keys(groupedByCycle).length === 0 && (
+            <p className="text-sm text-slate-500">No final scores found matching your filters.</p>
+          )}
+
+          {Object.values(groupedByCycle)
+            .sort((a, b) => b.cycle.id - a.cycle.id)
+            .map(({ cycle, entries }) => (
+              <div key={cycle.id} className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-base font-bold text-slate-900">{cycle.name}</h4>
+                    <p className="text-xs text-slate-500 mt-1">{cycle.description}</p>
+                  </div>
+                  <button
+                    onClick={() => void downloadAdminCycleReport(cycle.id, cycle.name)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300"
+                  >
+                    Download CSV
+                  </button>
+                </div>
+
+                <div className="grid gap-3">
+                  {entries.map((entry) => {
+                    const allReviewsComplete = Object.values(entry.reviewsCompleted).every(Boolean);
+                    return (
+                      <div key={`${entry.cycle.id}-${entry.employee.id}`} className="rounded-xl border border-slate-200 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-semibold text-slate-900">{entry.employee.full_name}</p>
+                            <p className="text-xs text-slate-500 mt-1">{entry.employee.designation}</p>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            {!allReviewsComplete && (
+                              <span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-700">
+                                Reviews Pending
+                              </span>
+                            )}
+                            {allReviewsComplete && (
+                              <span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-700">
+                                Complete
+                              </span>
+                            )}
+                            <span className={`text-lg font-bold ${ratingTone(entry.finalScore)}`}>
+                              {entry.finalScore.toFixed(2)}%
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                          <div className="flex items-center justify-between p-2 rounded bg-slate-50">
+                            <span className="text-slate-600">Self:</span>
+                            <span className="font-semibold text-slate-900">
+                              {entry.selfScore !== null ? `${entry.selfScore.toFixed(1)}%` : 'N/A'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2 rounded bg-slate-50">
+                            <span className="text-slate-600">Manager:</span>
+                            <span className="font-semibold text-slate-900">
+                              {entry.managerScore !== null ? `${entry.managerScore.toFixed(1)}%` : 'N/A'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2 rounded bg-slate-50">
+                            <span className="text-slate-600">Peer:</span>
+                            <span className="font-semibold text-slate-900">
+                              {entry.peerScore !== null ? `${entry.peerScore.toFixed(1)}%` : 'N/A'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between p-2 rounded bg-slate-50">
+                            <span className="text-slate-600">Client:</span>
+                            <span className="font-semibold text-slate-900">
+                              {entry.clientScore !== null ? `${entry.clientScore.toFixed(1)}%` : 'N/A'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+        </div>
+      </div>
+    );
+  };
+
   const renderTabContent = () => {
     if (activeTab === 'employee-self') return renderEmployeeSelf();
     if (activeTab === 'employee-peer') return renderEmployeePeer();
@@ -1834,6 +2321,7 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
 
     if (activeTab === 'admin-templates') return renderTemplatesTab();
     if (activeTab === 'admin-cycles') return renderCyclesTab();
+    if (activeTab === 'admin-scores') return renderScoresTab();
     return renderRecordsTab();
   };
 
@@ -2366,7 +2854,7 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
                         <Building2 size={14} className="text-slate-500" />
                         <p className="text-sm font-semibold text-slate-900">Client Assignment</p>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">Each selected participant must be linked to one client account.</p>
+                      <p className="mt-1 text-xs text-slate-500">Map only employees that should receive client review in this cycle. Others can be excluded.</p>
 
                       <div className="mt-3 max-h-[260px] overflow-y-auto space-y-2 pr-1">
                         {selectedCycleParticipants.length === 0 && (
@@ -2384,7 +2872,7 @@ export const PerformanceDevelopment: React.FC<PerformanceDevelopmentProps> = ({ 
                                 onChange={(event) => updateParticipantClient(participant.id, event.target.value)}
                                 className="w-[185px] rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-indigo-300"
                               >
-                                <option value="">Assign client</option>
+                                <option value="">No client in this cycle</option>
                                 {cycleClientOptions.map((client) => (
                                   <option key={`participant-${participant.id}-client-${client.id}`} value={client.id}>
                                     {client.name}

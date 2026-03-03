@@ -10,7 +10,7 @@ interface EmployeeUtilizationProps {
   userId: number;
 }
 
-type TabId = 'my' | 'queue' | 'records';
+type TabId = 'my' | 'queue' | 'records' | 'analytics';
 
 const statusTone: Record<string, string> = {
   pending: 'bg-amber-100 text-amber-700',
@@ -83,9 +83,9 @@ export const EmployeeUtilization: React.FC<EmployeeUtilizationProps> = ({ userRo
 
   useEffect(() => {
     if (!workspace) return;
-    const defaultTab: TabId = workspace.can_manage ? 'queue' : 'my';
+    const defaultTab: TabId = (userRole === UserRole.ADMIN || userRole === UserRole.HR) ? 'analytics' : workspace.can_manage ? 'queue' : 'my';
     setActiveTab(defaultTab);
-  }, [workspace?.can_manage]);
+  }, [workspace?.can_manage, userRole]);
 
   const tabs = useMemo(() => {
     if (!workspace) return [] as { id: TabId; label: string; desc: string }[];
@@ -93,9 +93,12 @@ export const EmployeeUtilization: React.FC<EmployeeUtilizationProps> = ({ userRo
     if (workspace.can_manage) {
       base.push({ id: 'queue', label: 'Approval Queue', desc: 'Pending team submissions' });
       base.push({ id: 'records', label: 'Team Records', desc: 'Search approved and declined history' });
+          if (userRole === UserRole.ADMIN || userRole === UserRole.HR) {
+            base.unshift({ id: 'analytics', label: 'Analytics', desc: 'Organization-wide insights and trends' });
+          }
     }
     return base;
-  }, [workspace]);
+  }, [workspace, userRole]);
 
   const filteredQueue = useMemo(() => {
     if (!workspace) return [];
@@ -228,7 +231,9 @@ export const EmployeeUtilization: React.FC<EmployeeUtilizationProps> = ({ userRo
         <div className="absolute -right-8 -top-10 h-44 w-44 rounded-full bg-indigo-300/20 blur-3xl" />
         <p className="text-xs uppercase tracking-[0.2em] text-slate-300">Resource Allocation</p>
         <h1 className="mt-2 text-3xl font-bold">Project Time Tracking</h1>
-        <p className="mt-2 max-w-3xl text-sm text-slate-200">{workspace.role_label}. Track how your time is distributed across multiple projects and work categories.</p>
+        <p className="mt-2 max-w-3xl text-sm text-slate-200">
+          {workspace.role_label}. Track time allocation across projects, clients, and work categories for cross-functional teams and multi-project assignments.
+        </p>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -310,6 +315,152 @@ export const EmployeeUtilization: React.FC<EmployeeUtilizationProps> = ({ userRo
               </button>
             </SectionCard>
           )}
+      {activeTab === 'analytics' && (userRole === UserRole.ADMIN || userRole === UserRole.HR) && (
+        <div className="space-y-4">
+          <SectionCard className="p-6 space-y-5">
+            <SectionHeader 
+              title="Organization Analytics" 
+              subtitle="Aggregate insights into time allocation and resource utilization patterns."
+              className="border-b-0 px-0 pt-0 pb-1" 
+            />
+            
+            {/* Category Breakdown */}
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 mb-3">Time Distribution by Category</h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {workspace.categories.map((category) => {
+                  const categoryRecords = workspace.team_records.filter(r => r.status === 'approved');
+                  const categoryHours = categoryRecords.reduce((sum, record) => {
+                    const catItem = record.items.find(item => item.category_id === category.id);
+                    return sum + (catItem?.utilization_hours || 0);
+                  }, 0);
+                  const totalHours = categoryRecords.reduce((sum, r) => sum + r.total_hours, 0);
+                  const percentage = totalHours > 0 ? Math.round((categoryHours / totalHours) * 100) : 0;
+                  
+                  return (
+                    <div key={category.id} className="rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-4">
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-semibold text-slate-700">{category.name}</p>
+                        <span className="text-xs font-bold text-indigo-600">{percentage}%</span>
+                      </div>
+                      <div className="w-full bg-slate-200 rounded-full h-2 mb-2">
+                        <div 
+                          className="bg-indigo-600 h-2 rounded-full transition-all" 
+                          style={{ width: `${percentage}%` }}
+                        />
+                      </div>
+                      <p className="text-lg font-bold text-slate-900">{categoryHours}h</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Employee Productivity Overview */}
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 mb-3">Employee Activity Overview</h3>
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 border-b border-slate-200">
+                    <tr>
+                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-700 uppercase tracking-wide">Employee</th>
+                      <th className="text-center px-4 py-3 text-xs font-semibold text-slate-700 uppercase tracking-wide">Entries</th>
+                      <th className="text-center px-4 py-3 text-xs font-semibold text-slate-700 uppercase tracking-wide">Approved</th>
+                      <th className="text-center px-4 py-3 text-xs font-semibold text-slate-700 uppercase tracking-wide">Pending</th>
+                      <th className="text-right px-4 py-3 text-xs font-semibold text-slate-700 uppercase tracking-wide">Total Hours</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {Array.from(new Set(workspace.team_records.map(r => r.employee_id))).map(empId => {
+                      const empRecords = workspace.team_records.filter(r => r.employee_id === empId);
+                      const empName = empRecords[0]?.employee_name || 'Unknown';
+                      const total = empRecords.length;
+                      const approved = empRecords.filter(r => r.status === 'approved').length;
+                      const pending = empRecords.filter(r => r.status === 'pending').length;
+                      const totalHours = empRecords.filter(r => r.status === 'approved').reduce((sum, r) => sum + r.total_hours, 0);
+                      
+                      return (
+                        <tr key={empId} className="hover:bg-slate-50">
+                          <td className="px-4 py-3 font-semibold text-slate-900">{empName}</td>
+                          <td className="px-4 py-3 text-center text-slate-600">{total}</td>
+                          <td className="px-4 py-3 text-center">
+                            <span className="inline-block bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-xs font-semibold">
+                              {approved}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className="inline-block bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full text-xs font-semibold">
+                              {pending}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold text-slate-900">{totalHours}h</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Key Insights */}
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 mb-3">Key Insights</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="bg-blue-600 p-2 rounded-lg">
+                      <ClipboardCheck size={20} className="text-white" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-blue-900 uppercase tracking-wide">Approval Rate</p>
+                      <p className="text-2xl font-bold text-blue-900 mt-1">
+                        {workspace.team_records.length > 0 
+                          ? Math.round((workspace.team_records.filter(r => r.status === 'approved').length / workspace.team_records.length) * 100)
+                          : 0}%
+                      </p>
+                      <p className="text-xs text-blue-700 mt-1">
+                        {workspace.team_records.filter(r => r.status === 'approved').length} of {workspace.team_records.length} entries approved
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="bg-emerald-600 p-2 rounded-lg">
+                      <BarChart3 size={20} className="text-white" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-emerald-900 uppercase tracking-wide">Active Contributors</p>
+                      <p className="text-2xl font-bold text-emerald-900 mt-1">
+                        {new Set(workspace.team_records.map(r => r.employee_id)).size}
+                      </p>
+                      <p className="text-xs text-emerald-700 mt-1">
+                        Employees tracking time this period
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Export Note */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex items-start gap-3">
+                <CalendarDays size={20} className="text-slate-600" />
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Export & Reporting</p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Download detailed utilization reports by date range, employee, or category for financial planning and resource optimization. 
+                    Use this data for project costing, client billing validation, and capacity forecasting.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
 
           <SectionCard className="p-5 space-y-3">
             <SectionHeader title="My History" subtitle="Recent submissions and status." className="border-b-0 px-0 pt-0 pb-1" />

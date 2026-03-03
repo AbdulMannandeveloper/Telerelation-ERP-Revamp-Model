@@ -119,6 +119,8 @@ export interface CycleEmployeeOverview {
 export interface EmployeeAppraisalWorkspace {
   selfReviewCycles: AppraisalCycle[];
   peerReviewCycles: PeerCycleOverview[];
+  peerRequestedCycles: CycleEmployeeOverview[];
+  requestablePeerCycles: AppraisalCycle[];
   responses: AppraisalResponse[];
 }
 
@@ -140,6 +142,28 @@ export interface AdminAppraisalWorkspace {
   templates: AppraisalTemplate[];
   cycles: AppraisalCycle[];
   responseRecords: AppraisalResponse[];
+}
+
+export interface AdminFinalScoresEntry {
+  cycle: {
+    id: number;
+    name: string;
+    description: string;
+    deadline: string;
+    is_active: boolean;
+  };
+  employee: EmployeeSummary;
+  selfScore: number | null;
+  managerScore: number | null;
+  peerScore: number | null;
+  clientScore: number | null;
+  finalScore: number;
+  reviewsCompleted: {
+    self: boolean;
+    manager: boolean;
+    peer: boolean;
+    client: boolean;
+  };
 }
 
 export interface ReviewComposerContext {
@@ -292,7 +316,7 @@ const clientAssignmentMap: Record<number, number[]> = {
   1203: [105, 108],
 };
 
-const peerNominations = [
+let peerNominationsDb = [
   { cycle_id: 701, reviewer_id: 101, reviewee_id: 103 },
   { cycle_id: 701, reviewer_id: 101, reviewee_id: 104 },
   { cycle_id: 701, reviewer_id: 103, reviewee_id: 101 },
@@ -584,6 +608,84 @@ let responsesDb: AppraisalResponse[] = [
     updated_at: '2026-02-16T12:00:00Z',
     question_responses: buildQuestionResponses(templateById(201) as AppraisalTemplate, [4, 4, 4, 4], 'Focused on team outcomes and coaching'),
   },
+  // Manager reviews for more employees (needed for client queue to populate)
+  {
+    id: 9508,
+    cycle: {
+      id: 701,
+      name: 'Q1 2026 Mid-Year Check-In',
+      description: 'Primary appraisal cycle for delivery and development calibration.',
+      form_opens: '2026-02-05T00:00:00Z',
+      deadline: '2026-03-20T23:59:00Z',
+      is_active: true,
+    },
+    employee: clone(byEmployeeId.get(103) as EmployeeSummary),
+    reviewer_type: 'MANAGER',
+    reviewer_user: 102,
+    status: 'SUBMITTED',
+    submitted_at: '2026-02-20T09:00:00Z',
+    created_at: '2026-02-19T11:05:00Z',
+    updated_at: '2026-02-20T09:00:00Z',
+    question_responses: buildQuestionResponses(templateById(202) as AppraisalTemplate, [3, 4, 4, 3], 'Good technical skills with communication opportunities'),
+  },
+  {
+    id: 9509,
+    cycle: {
+      id: 701,
+      name: 'Q1 2026 Mid-Year Check-In',
+      description: 'Primary appraisal cycle for delivery and development calibration.',
+      form_opens: '2026-02-05T00:00:00Z',
+      deadline: '2026-03-20T23:59:00Z',
+      is_active: true,
+    },
+    employee: clone(byEmployeeId.get(102) as EmployeeSummary),
+    reviewer_type: 'MANAGER',
+    reviewer_user: 102,
+    status: 'SUBMITTED',
+    submitted_at: '2026-02-21T10:15:00Z',
+    created_at: '2026-02-20T14:00:00Z',
+    updated_at: '2026-02-21T10:15:00Z',
+    question_responses: buildQuestionResponses(templateById(202) as AppraisalTemplate, [4, 4, 5, 4], 'Strong leadership and mentoring abilities'),
+  },
+  // Pending client reviews - these should show in the client queue
+  {
+    id: 9510,
+    cycle: {
+      id: 701,
+      name: 'Q1 2026 Mid-Year Check-In',
+      description: 'Primary appraisal cycle for delivery and development calibration.',
+      form_opens: '2026-02-05T00:00:00Z',
+      deadline: '2026-03-20T23:59:00Z',
+      is_active: true,
+    },
+    employee: clone(byEmployeeId.get(104) as EmployeeSummary),
+    reviewer_type: 'CLIENT',
+    reviewer_client: 1201,
+    status: 'SUBMITTED',
+    submitted_at: '2026-02-22T13:45:00Z',
+    created_at: '2026-02-22T13:00:00Z',
+    updated_at: '2026-02-22T13:45:00Z',
+    question_responses: buildQuestionResponses(templateById(204) as AppraisalTemplate, [4, 5, 4], 'Excellent responsiveness and problem-solving'),
+  },
+  {
+    id: 9511,
+    cycle: {
+      id: 701,
+      name: 'Q1 2026 Mid-Year Check-In',
+      description: 'Primary appraisal cycle for delivery and development calibration.',
+      form_opens: '2026-02-05T00:00:00Z',
+      deadline: '2026-03-20T23:59:00Z',
+      is_active: true,
+    },
+    employee: clone(byEmployeeId.get(105) as EmployeeSummary),
+    reviewer_type: 'CLIENT',
+    reviewer_client: 1203,
+    status: 'SUBMITTED',
+    submitted_at: '2026-02-20T15:20:00Z',
+    created_at: '2026-02-20T14:30:00Z',
+    updated_at: '2026-02-20T15:20:00Z',
+    question_responses: buildQuestionResponses(templateById(204) as AppraisalTemplate, [5, 4, 5], 'Outstanding collaboration and expertise'),
+  },
 ];
 
 const toCycleSummary = (cycle: AppraisalCycle) => ({
@@ -679,8 +781,14 @@ const canManagerReviewEmployee = (managerId: number, employeeId: number) => {
 
 const canClientReviewEmployee = (cycle: AppraisalCycle, clientId: number, employeeId: number) => {
   const mappedClientId = cycle.participant_client_map?.[employeeId];
+  const hasExplicitClientMapping = !!cycle.participant_client_map && Object.keys(cycle.participant_client_map).length > 0;
+
   if (typeof mappedClientId === 'number') {
     return mappedClientId === clientId;
+  }
+
+  if (hasExplicitClientMapping) {
+    return false;
   }
 
   const assigned = clientAssignmentMap[clientId] || [];
@@ -688,7 +796,7 @@ const canClientReviewEmployee = (cycle: AppraisalCycle, clientId: number, employ
 };
 
 const canPeerReviewEmployee = (reviewerId: number, cycleId: number, employeeId: number) => {
-  return peerNominations.some(
+  return peerNominationsDb.some(
     (nomination) => nomination.cycle_id === cycleId && nomination.reviewer_id === reviewerId && nomination.reviewee_id === employeeId
   );
 };
@@ -828,7 +936,7 @@ const getSelfReviewCyclesForEmployee = (userId: number) => {
 };
 
 const getPeerCyclesForEmployee = (userId: number): PeerCycleOverview[] => {
-  const nominations = peerNominations.filter((nomination) => nomination.reviewer_id === userId);
+  const nominations = peerNominationsDb.filter((nomination) => nomination.reviewer_id === userId);
   const cycleIds = Array.from(new Set(nominations.map((nomination) => nomination.cycle_id)));
 
   return cycleIds
@@ -854,6 +962,48 @@ const getPeerCyclesForEmployee = (userId: number): PeerCycleOverview[] => {
       };
     })
     .filter((entry): entry is PeerCycleOverview => !!entry);
+};
+
+const getPeerRequestedCyclesForEmployee = (userId: number): CycleEmployeeOverview[] => {
+  const requests = peerNominationsDb.filter((nomination) => nomination.reviewee_id === userId);
+  const cycleIds = Array.from(new Set(requests.map((nomination) => nomination.cycle_id)));
+
+  return cycleIds
+    .map((cycleId) => {
+      const cycle = cycleById(cycleId);
+      if (!cycle.enable_peer_review) return null;
+
+      const reviewers = requests
+        .filter((request) => request.cycle_id === cycleId)
+        .map((request) => employeeById(request.reviewer_id));
+
+      const completed = reviewers.filter((reviewer) => {
+        const response = responsesDb.find(
+          (row) =>
+            row.cycle.id === cycle.id &&
+            row.employee.id === userId &&
+            row.reviewer_type === 'PEER' &&
+            row.reviewer_user === reviewer.id &&
+            row.status === 'SUBMITTED'
+        );
+        return !!response;
+      });
+
+      const pending = reviewers.filter((reviewer) => !completed.some((item) => item.id === reviewer.id));
+
+      return {
+        cycle,
+        pendingEmployees: pending,
+        completedEmployees: completed,
+      };
+    })
+    .filter((entry): entry is CycleEmployeeOverview => !!entry);
+};
+
+const getRequestablePeerCyclesForEmployee = (userId: number): AppraisalCycle[] => {
+  return cyclesDb.filter(
+    (cycle) => cycle.enable_peer_review && cycle.participants.some((participant) => participant.id === userId)
+  );
 };
 
 const getManagerCycles = (managerId: number): CycleEmployeeOverview[] => {
@@ -1010,6 +1160,104 @@ const getRequiredTemplate = (templateId: number | null | undefined, reviewTypeLa
   return template;
 };
 
+const getEmployeeReviewScoreByType = (
+  cycleId: number,
+  employeeId: number,
+  reviewerType: 'SELF' | 'MANAGER' | 'PEER' | 'CLIENT'
+): number | null => {
+  const responses = responsesDb.filter(
+    (response) =>
+      response.cycle.id === cycleId &&
+      response.employee.id === employeeId &&
+      response.reviewer_type === reviewerType &&
+      response.status === 'SUBMITTED'
+  );
+
+  if (responses.length === 0) return null;
+
+  const total = responses.reduce((sum, response) => sum + calculateScore(response), 0);
+  return Number((total / responses.length).toFixed(2));
+};
+
+const getEmployeeFinalScore = (cycleId: number, employeeId: number) => {
+  const cycle = cycleById(cycleId);
+
+  const selfScore = getEmployeeReviewScoreByType(cycleId, employeeId, 'SELF');
+  const managerScore = getEmployeeReviewScoreByType(cycleId, employeeId, 'MANAGER');
+  const peerScore = getEmployeeReviewScoreByType(cycleId, employeeId, 'PEER');
+  const clientScore = getEmployeeReviewScoreByType(cycleId, employeeId, 'CLIENT');
+
+  const weightedSelf = cycle.enable_self_review && selfScore !== null ? (selfScore * cycle.self_review_weightage) / 100 : 0;
+  const weightedManager =
+    cycle.enable_manager_review && managerScore !== null ? (managerScore * cycle.manager_review_weightage) / 100 : 0;
+  const weightedPeer = cycle.enable_peer_review && peerScore !== null ? (peerScore * cycle.peer_review_weightage) / 100 : 0;
+  const weightedClient =
+    cycle.enable_client_review && clientScore !== null ? (clientScore * cycle.client_review_weightage) / 100 : 0;
+
+  return {
+    cycleId,
+    employeeId,
+    selfScore,
+    managerScore,
+    peerScore,
+    clientScore,
+    finalScore: Number((weightedSelf + weightedManager + weightedPeer + weightedClient).toFixed(2)),
+  };
+};
+
+const hasCompletedReview = (cycleId: number, employeeId: number, reviewerType: ReviewerType): boolean => {
+  return responsesDb.some(
+    (response) =>
+      response.cycle.id === cycleId &&
+      response.employee.id === employeeId &&
+      response.reviewer_type === reviewerType &&
+      response.status === 'SUBMITTED'
+  );
+};
+
+const getAdminFinalScoresData = (): AdminFinalScoresEntry[] => {
+  const results: AdminFinalScoresEntry[] = [];
+
+  for (const cycle of cyclesDb) {
+    for (const employee of cycle.participants) {
+      const score = getEmployeeFinalScore(cycle.id, employee.id);
+      
+      const reviewsCompleted = {
+        self: cycle.enable_self_review ? hasCompletedReview(cycle.id, employee.id, 'SELF') : true,
+        manager: cycle.enable_manager_review ? hasCompletedReview(cycle.id, employee.id, 'MANAGER') : true,
+        peer: cycle.enable_peer_review ? hasCompletedReview(cycle.id, employee.id, 'PEER') : true,
+        client: cycle.enable_client_review && canClientReviewEmployee(cycle.id, employee.id) 
+          ? hasCompletedReview(cycle.id, employee.id, 'CLIENT') 
+          : true,
+      };
+
+      results.push({
+        cycle: {
+          id: cycle.id,
+          name: cycle.name,
+          description: cycle.description,
+          deadline: cycle.deadline,
+          is_active: cycle.is_active,
+        },
+        employee: clone(employee),
+        selfScore: score.selfScore,
+        managerScore: score.managerScore,
+        peerScore: score.peerScore,
+        clientScore: score.clientScore,
+        finalScore: score.finalScore,
+        reviewsCompleted,
+      });
+    }
+  }
+
+  return results.sort((a, b) => {
+    // Sort by cycle (newest first), then by final score (highest first)
+    const cycleCompare = b.cycle.id - a.cycle.id;
+    if (cycleCompare !== 0) return cycleCompare;
+    return b.finalScore - a.finalScore;
+  });
+};
+
 const createCycleRecord = (data: CreateCyclePayload): AppraisalCycle => {
   const name = data.name.trim();
   const description = data.description?.trim() || '';
@@ -1089,15 +1337,25 @@ const createCycleRecord = (data: CreateCyclePayload): AppraisalCycle => {
   const participantClientMapInput = data.participant_client_map || {};
   const allowedClientIds = new Set(clientsDb.map((client) => client.id));
   const participantClientMap = uniqueParticipantIds.reduce<Record<number, number>>((accumulator, participantId) => {
-    const mappedClient = Number(participantClientMapInput[participantId]);
+    const rawValue = participantClientMapInput[participantId];
+    if (rawValue === undefined || rawValue === null || rawValue === 0) {
+      return accumulator;
+    }
+
+    const mappedClient = Number(rawValue);
     if (!Number.isInteger(mappedClient) || !allowedClientIds.has(mappedClient)) {
       const participant = byEmployeeId.get(participantId);
       const participantName = participant?.full_name || `Participant ${participantId}`;
       throw new Error(`Please assign a valid client for ${participantName}.`);
     }
+
     accumulator[participantId] = mappedClient;
     return accumulator;
   }, {});
+
+  if (data.enable_client_review && Object.keys(participantClientMap).length === 0) {
+    throw new Error('Client review is enabled but no employee is linked to a client for this cycle.');
+  }
 
   const selfTemplate = data.enable_self_review ? getRequiredTemplate(data.self_review_template_id, 'Self review') : null;
   const managerTemplate = data.enable_manager_review ? getRequiredTemplate(data.manager_review_template_id, 'Manager review') : null;
@@ -1143,6 +1401,8 @@ export const mockPerformanceService = {
 
     const selfReviewCycles = getSelfReviewCyclesForEmployee(userId);
     const peerReviewCycles = getPeerCyclesForEmployee(userId);
+    const peerRequestedCycles = getPeerRequestedCyclesForEmployee(userId);
+    const requestablePeerCycles = getRequestablePeerCyclesForEmployee(userId);
     const responses = responsesDb.filter(
       (response) => response.reviewer_user === userId && (response.reviewer_type === 'SELF' || response.reviewer_type === 'PEER')
     );
@@ -1150,9 +1410,130 @@ export const mockPerformanceService = {
     return clone({
       selfReviewCycles,
       peerReviewCycles,
+      peerRequestedCycles,
+      requestablePeerCycles,
       responses: mapWorkspaceResponses(responses),
     });
   },
+
+  async requestPeerReview(requesterUserId: number, cycleId: number, colleagueId: number): Promise<{ success: boolean }> {
+    await wait(120);
+
+    const cycle = cycleById(cycleId);
+    if (!cycle.enable_peer_review) {
+      throw new Error('Peer review is not enabled for this cycle.');
+    }
+
+    if (requesterUserId === colleagueId) {
+      throw new Error('You cannot request a peer review from yourself.');
+    }
+
+    const requesterInCycle = cycle.participants.some((participant) => participant.id === requesterUserId);
+    const colleagueInCycle = cycle.participants.some((participant) => participant.id === colleagueId);
+
+    if (!requesterInCycle || !colleagueInCycle) {
+      throw new Error('Both requester and colleague must belong to this cycle.');
+    }
+
+    const alreadyRequested = peerNominationsDb.some(
+      (nomination) =>
+        nomination.cycle_id === cycleId &&
+        nomination.reviewer_id === colleagueId &&
+        nomination.reviewee_id === requesterUserId
+    );
+
+    if (alreadyRequested) {
+      throw new Error('Peer review already requested from this colleague for the selected cycle.');
+    }
+
+    peerNominationsDb.push({
+      cycle_id: cycleId,
+      reviewer_id: colleagueId,
+      reviewee_id: requesterUserId,
+    });
+
+    return { success: true };
+    },
+
+    async assignPeerNomination(managerUserId: number, cycleId: number, revieweeId: number, reviewerId: number): Promise<{ success: boolean }> {
+      await wait(120);
+
+      if (revieweeId === reviewerId) {
+        throw new Error('Reviewer and reviewee must be different employees.');
+      }
+
+      const cycle = cycleById(cycleId);
+      if (!cycle.enable_peer_review) {
+        throw new Error('Peer review is not enabled for this cycle.');
+      }
+
+      if (!canManagerReviewEmployee(managerUserId, revieweeId)) {
+        throw new Error('You can assign peer reviewers only for your reporting employees.');
+      }
+
+      const revieweeInCycle = cycle.participants.some((participant) => participant.id === revieweeId);
+      const reviewerInCycle = cycle.participants.some((participant) => participant.id === reviewerId);
+      if (!revieweeInCycle || !reviewerInCycle) {
+        throw new Error('Both reviewer and reviewee must belong to the selected cycle.');
+      }
+
+      const alreadyAssigned = peerNominationsDb.some(
+        (nomination) =>
+          nomination.cycle_id === cycleId &&
+          nomination.reviewer_id === reviewerId &&
+          nomination.reviewee_id === revieweeId
+      );
+
+      if (alreadyAssigned) {
+        throw new Error('Peer nomination already exists for this reviewer and employee.');
+      }
+
+      peerNominationsDb.push({
+        cycle_id: cycleId,
+        reviewer_id: reviewerId,
+        reviewee_id: revieweeId,
+      });
+
+      return { success: true };
+    },
+
+    async getEmployeeFinalScore(cycleId: number, employeeId: number) {
+      await wait(100);
+      return clone(getEmployeeFinalScore(cycleId, employeeId));
+    },
+
+    async getManagerCycleReport(managerUserId: number, cycleId: number): Promise<
+      Array<{
+        employee: EmployeeSummary;
+        selfScore: number | null;
+        managerScore: number | null;
+        peerScore: number | null;
+        clientScore: number | null;
+        finalScore: number;
+      }>
+    > {
+      await wait(120);
+
+      const cycle = cycleById(cycleId);
+      const teamIds = managerTeamMap[managerUserId] || [];
+      const employees = cycle.participants.filter((participant) => teamIds.includes(participant.id));
+
+      const rows = employees
+        .map((employee) => {
+          const score = getEmployeeFinalScore(cycleId, employee.id);
+          return {
+            employee: clone(employee),
+            selfScore: score.selfScore,
+            managerScore: score.managerScore,
+            peerScore: score.peerScore,
+            clientScore: score.clientScore,
+            finalScore: score.finalScore,
+          };
+        })
+        .sort((a, b) => b.finalScore - a.finalScore);
+
+      return clone(rows);
+    },
 
   async getManagerWorkspace(userId: number): Promise<ManagerAppraisalWorkspace> {
     await wait();
@@ -1311,6 +1692,57 @@ export const mockPerformanceService = {
     cycle.is_active = active;
     cycle.updated_at = new Date().toISOString();
     return clone(cycle);
+  },
+
+  async getAdminFinalScoresDashboard(): Promise<AdminFinalScoresEntry[]> {
+    await wait(140);
+    return clone(getAdminFinalScoresData());
+  },
+
+  async getAdminCycleReport(cycleId: number): Promise<
+    Array<{
+      employee: EmployeeSummary;
+      selfScore: number | null;
+      managerScore: number | null;
+      peerScore: number | null;
+      clientScore: number | null;
+      finalScore: number;
+      reviewsCompleted: {
+        self: boolean;
+        manager: boolean;
+        peer: boolean;
+        client: boolean;
+      };
+    }>
+  > {
+    await wait(120);
+
+    const cycle = cycleById(cycleId);
+    
+    const rows = cycle.participants.map((employee) => {
+      const score = getEmployeeFinalScore(cycleId, employee.id);
+      
+      const reviewsCompleted = {
+        self: cycle.enable_self_review ? hasCompletedReview(cycleId, employee.id, 'SELF') : true,
+        manager: cycle.enable_manager_review ? hasCompletedReview(cycleId, employee.id, 'MANAGER') : true,
+        peer: cycle.enable_peer_review ? hasCompletedReview(cycleId, employee.id, 'PEER') : true,
+        client: cycle.enable_client_review && canClientReviewEmployee(cycleId, employee.id) 
+          ? hasCompletedReview(cycleId, employee.id, 'CLIENT') 
+          : true,
+      };
+
+      return {
+        employee: clone(employee),
+        selfScore: score.selfScore,
+        managerScore: score.managerScore,
+        peerScore: score.peerScore,
+        clientScore: score.clientScore,
+        finalScore: score.finalScore,
+        reviewsCompleted,
+      };
+    }).sort((a, b) => b.finalScore - a.finalScore);
+
+    return clone(rows);
   },
 
   calculateResponseScore,

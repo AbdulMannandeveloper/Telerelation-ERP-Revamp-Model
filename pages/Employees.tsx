@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ToastMessage, ToastStack, ToastType } from '../components/ToastStack';
 import { WorkspaceLoading } from '../components/WorkspaceLoading';
+import { OrganizationHierarchyChart } from '../components/OrganizationHierarchyChart';
 import { EmployeeRecord, EmployeeWorkspaceData, mockEmployeesService } from '../services/mockEmployeesService';
 import { UserRole } from '../types';
 
@@ -402,55 +403,11 @@ export const Employees: React.FC<EmployeesProps> = ({ userRole, userId }) => {
       )}
 
       {viewMode === 'org' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-8 overflow-x-auto">
-          {!loading && orgRows.length === 0 && (
-            <div className="bg-white border border-slate-100 rounded-xl p-8 text-center text-slate-500">
-              No organization hierarchy data available.
-            </div>
-          )}
-
-          <div className="min-w-[900px] flex flex-col items-center">
-            {orgRows.map((row, rowIndex) => (
-              <React.Fragment key={`org-row-${rowIndex}`}>
-                <div className={`flex justify-center ${rowIndex === 0 ? 'gap-0' : 'gap-4 md:gap-8'} w-full`}>
-                  {row.map((employee) => (
-                    <button
-                      key={employee.id}
-                      onClick={() => setSelectedEmployeeId(employee.id)}
-                      className={`flex flex-col items-center bg-white border border-slate-200 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-300 transition-all ${
-                        rowIndex === 0 ? 'p-4 w-52' : 'p-3 w-44'
-                      }`}
-                    >
-                      <img
-                        src={employee.avatar}
-                        className={`${rowIndex === 0 ? 'w-12 h-12' : 'w-10 h-10'} rounded-full object-cover mb-2 border border-slate-200`}
-                        alt={fullName(employee)}
-                      />
-                      <p className={`font-bold text-slate-900 text-center ${rowIndex === 0 ? 'text-sm' : 'text-xs'}`}>{fullName(employee)}</p>
-                      <p className={`text-indigo-600 text-center ${rowIndex === 0 ? 'text-xs' : 'text-[11px]'}`}>{employee.designation}</p>
-                    </button>
-                  ))}
-                </div>
-
-                {rowIndex < orgRows.length - 1 && (
-                  <div className="flex flex-col items-center py-3">
-                    <div className="w-px h-6 bg-slate-300" />
-                    {orgRows[rowIndex + 1].length > 1 && (
-                      <div className="relative h-5" style={{ width: `${Math.max(260, orgRows[rowIndex + 1].length * 190)}px` }}>
-                        <div className="absolute left-0 right-0 top-0 h-px bg-slate-300" />
-                        {orgRows[rowIndex + 1].map((employee, index) => {
-                          const divisor = Math.max(1, orgRows[rowIndex + 1].length - 1);
-                          const leftPercent = `${(index / divisor) * 100}%`;
-                          return <div key={`connector-${employee.id}`} className="absolute top-0 w-px h-5 bg-slate-300" style={{ left: leftPercent }} />;
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </React.Fragment>
-            ))}
-          </div>
-        </div>
+        <OrganizationHierarchyChart
+          rows={orgRows}
+          selectedEmployeeId={selectedEmployeeId}
+          onSelectEmployee={setSelectedEmployeeId}
+        />
       )}
 
       {selectedEmployee && (

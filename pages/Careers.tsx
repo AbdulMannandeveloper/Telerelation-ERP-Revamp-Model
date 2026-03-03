@@ -24,6 +24,7 @@ import {
   ApplicationStatus,
   CareerJobOpening,
   CareersWorkspaceData,
+  ClientHiringRequest,
   CreateCandidateApplicationPayload,
   CreateJobOpeningPayload,
   HiringRequisition,
@@ -40,7 +41,7 @@ interface CareersProps {
   userId: number;
 }
 
-type CareersTab = 'requisitions' | 'jobs' | 'applications' | 'applicants' | 'analytics' | 'referrals';
+type CareersTab = 'requisitions' | 'jobs' | 'applications' | 'applicants' | 'analytics' | 'referrals' | 'client-requests';
 
 interface TabItem {
   id: CareersTab;
@@ -222,9 +223,8 @@ const getTabs = (role: UserRole): TabItem[] => {
   if (role === UserRole.ADMIN || role === UserRole.HR) {
     return [
       { id: 'requisitions', label: 'Requisitions', description: 'Hiring requests and approvals.', icon: Layers },
-      { id: 'jobs', label: 'Open Roles', description: 'Published roles and ownership.', icon: Briefcase },
-      { id: 'applications', label: 'Pipeline', description: 'Applications by hiring stage.', icon: Users },
-      { id: 'applicants', label: 'Applicants', description: 'Candidate directory and source.', icon: UserRoundPlus },
+      { id: 'jobs', label: 'Open Roles', description: 'Manage roles and candidates.', icon: Briefcase },
+      { id: 'client-requests', label: 'Client Requests', description: 'Review client hiring requests.', icon: FileSearch },
       { id: 'analytics', label: 'Analytics', description: 'Department hiring metrics.', icon: BarChart3 },
     ];
   }
@@ -232,9 +232,7 @@ const getTabs = (role: UserRole): TabItem[] => {
   if (role === UserRole.MANAGER) {
     return [
       { id: 'requisitions', label: 'Requisitions', description: 'Team requests and approvals.', icon: Layers },
-      { id: 'jobs', label: 'Open Roles', description: 'Roles assigned to you.', icon: Briefcase },
-      { id: 'applications', label: 'Pipeline', description: 'Move candidates through stages.', icon: Users },
-      { id: 'applicants', label: 'Applicants', description: 'Candidate pool for your roles.', icon: UserRoundPlus },
+      { id: 'jobs', label: 'Open Roles', description: 'Manage your roles and candidates.', icon: Briefcase },
     ];
   }
 
@@ -242,6 +240,12 @@ const getTabs = (role: UserRole): TabItem[] => {
     return [
       { id: 'jobs', label: 'Open Roles', description: 'Browse available roles.', icon: Briefcase },
       { id: 'referrals', label: 'My Referrals', description: 'Track your referrals.', icon: Send },
+    ];
+  }
+
+  if (role === UserRole.CLIENT) {
+    return [
+      { id: 'client-requests', label: 'Hiring Requests', description: 'Submit and track hiring needs.', icon: FileSearch },
     ];
   }
 
@@ -293,6 +297,76 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
   const [jobActionId, setJobActionId] = useState<number | null>(null);
   const [applicationActionId, setApplicationActionId] = useState<number | null>(null);
 
+  // Requisition creation workflow
+  const [showRequisitionDialog, setShowRequisitionDialog] = useState(false);
+  const [requisitionForm, setRequisitionForm] = useState({
+    role_title: '',
+    department: '',
+    line_of_service: 'TRDev' as LineOfService,
+    budget_range: '',
+    open_positions: '1',
+    priority: 'Normal' as 'Normal' | 'High' | 'Critical',
+    target_start_date: '',
+    notes: '',
+  });
+  const [requisitionSubmitting, setRequisitionSubmitting] = useState(false);
+
+  // Sourcing workflow
+  const [showSourcingDialog, setShowSourcingDialog] = useState(false);
+  const [scoutingQuery, setScoutingQuery] = useState('');
+  const [minExperience, setMinExperience] = useState('3');
+  const [scoutedCandidates, setScoutedCandidates] = useState<any[]>([]);
+  const [isScounting, setIsScounting] = useState(false);
+  const [selectedScoutedCandidates, setSelectedScoutedCandidates] = useState<string[]>([]);
+  const [shortlistedCount, setShortlistedCount] = useState(0);
+
+  // LinkedIn outreach
+  const [showOutreachDialog, setShowOutreachDialog] = useState(false);
+  const [outreachCandidate, setOutreachCandidate] = useState<any | null>(null);
+  const [outreachMessage, setOutreachMessage] = useState('');
+  const [isGeneratingMessage, setIsGeneratingMessage] = useState(false);
+
+  // Job detail view (see candidates for that job)
+  const [showJobDetail, setShowJobDetail] = useState(false);
+  const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
+
+  // Client hiring requests
+  const [clientRequests, setClientRequests] = useState<ClientHiringRequest[]>([]);
+  const [isLoadingClientRequests, setIsLoadingClientRequests] = useState(false);
+  const [showClientRequestDialog, setShowClientRequestDialog] = useState(false);
+  const [clientRequestForm, setClientRequestForm] = useState({
+    role_title: '',
+    department: '',
+    positions_needed: '1',
+    budget_code: '',
+    urgency: 'Normal' as 'Low' | 'Normal' | 'High' | 'Critical',
+    special_requirements: '',
+  });
+  const [isSubmittingClientRequest, setIsSubmittingClientRequest] = useState(false);
+
+  // Candidate profile modal
+  const [showApplicantDetail, setShowApplicantDetail] = useState(false);
+  const [selectedApplicantId, setSelectedApplicantId] = useState<number | null>(null);
+  const [selectedApplicantDetail, setSelectedApplicantDetail] = useState<any | null>(null);
+  const [isLoadingApplicantDetail, setIsLoadingApplicantDetail] = useState(false);
+
+  // Interview scheduling
+  const [showInterviewDialog, setShowInterviewDialog] = useState(false);
+  const [interviewApplicationId, setInterviewApplicationId] = useState<number | null>(null);
+  const [interviewForm, setInterviewForm] = useState({
+    stage: 'technical' as 'technical' | 'behavioral' | 'cultural-fit' | 'final',
+    interviewer_name: '',
+    scheduled_at: '',
+    duration_minutes: '60',
+    interviewer_notes: '',
+  });
+  const [isSchedulingInterview, setIsSchedulingInterview] = useState(false);
+  const [lastCalendarInvite, setLastCalendarInvite] = useState('');
+
+  // Analytics data
+  const [analyticsData, setAnalyticsData] = useState<any>(null);
+  const [isLoadingAnalytics, setIsLoadingAnalytics] = useState(false);
+
   const pushToast = (message: string, type: ToastType = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev, { id, type, message }]);
@@ -334,6 +408,25 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
   useEffect(() => {
     setJobForm(createDefaultJobForm(roleUserNames[userRole]));
   }, [userRole]);
+
+  // Load client hiring requests when tab is active
+  useEffect(() => {
+    if (activeTab === 'client-requests') {
+      void loadClientRequests();
+    }
+  }, [activeTab, userRole]);
+
+  const loadClientRequests = async () => {
+    setIsLoadingClientRequests(true);
+    try {
+      const requests = await mockCareersService.getClientHiringRequests(userRole);
+      setClientRequests(requests);
+    } catch (err) {
+      pushToast('Failed to load client requests', 'error');
+    } finally {
+      setIsLoadingClientRequests(false);
+    }
+  };
 
   const jobs = workspace?.jobs || [];
   const applicants = workspace?.applicants || [];
@@ -452,6 +545,19 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
     return map;
   }, [applications]);
 
+  const applicationsForSelectedJob = useMemo(() => {
+    if (!selectedJobId) return [];
+    return applications.filter((application) => {
+      const opening = typeof application.job_opening === 'string' ? null : application.job_opening;
+      return opening && opening.id === selectedJobId;
+    });
+  }, [applications, selectedJobId]);
+
+  const selectedJob = useMemo(() => {
+    if (!selectedJobId) return null;
+    return jobs.find((j) => j.id === selectedJobId) || null;
+  }, [jobs, selectedJobId]);
+
   const pipeline = workspace?.pipeline || [];
 
   const openJobDialog = (seed?: Partial<JobFormState>) => {
@@ -463,11 +569,12 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
     setJobDialogOpen(true);
   };
 
-  const openCandidateDialog = (jobId?: number) => {
+  const openCandidateDialog = (jobId?: number, seed?: Partial<CandidateFormState>) => {
     setCandidateForm({
       ...createDefaultCandidateForm(),
       jobOpeningId: jobId ? String(jobId) : '',
       source: userRole === UserRole.EMPLOYEE ? 'Referral' : 'Direct',
+      ...seed,
     });
     setCandidateFormErrors({});
     setCandidateDialogOpen(true);
@@ -668,6 +775,84 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
     }
   };
 
+  const submitClientRequest = async () => {
+    if (!clientRequestForm.role_title.trim()) {
+      pushToast('Role title is required.', 'error');
+      return;
+    }
+    if (!clientRequestForm.department.trim()) {
+      pushToast('Department is required.', 'error');
+      return;
+    }
+    if (!clientRequestForm.budget_code.trim()) {
+      pushToast('Budget code is required.', 'error');
+      return;
+    }
+
+    const positions = Number(clientRequestForm.positions_needed);
+    if (!Number.isFinite(positions) || positions < 1) {
+      pushToast('Positions needed must be at least 1.', 'error');
+      return;
+    }
+
+    try {
+      setIsSubmittingClientRequest(true);
+      await mockCareersService.submitClientHiringRequest(
+        userId,
+        roleUserNames[userRole] || 'Client User',
+        clientRequestForm.role_title.trim(),
+        clientRequestForm.department.trim(),
+        positions,
+        clientRequestForm.budget_code.trim(),
+        clientRequestForm.urgency,
+        clientRequestForm.special_requirements.trim()
+      );
+      pushToast('Hiring request submitted successfully. HR will review shortly.', 'success');
+      setShowClientRequestDialog(false);
+      setClientRequestForm({
+        role_title: '',
+        department: '',
+        positions_needed: '1',
+        budget_code: '',
+        urgency: 'Normal',
+        special_requirements: '',
+      });
+      await loadClientRequests();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to submit hiring request.', 'error');
+    } finally {
+      setIsSubmittingClientRequest(false);
+    }
+  };
+
+  const approveClientRequest = async (requestId: number, lineOfService: 'TRDev' | 'TRBuild' | 'TRFinance') => {
+    try {
+      const approver = roleUserNames[userRole] || 'HR User';
+      const requisition = await mockCareersService.approveClientHiringRequest(requestId, approver, lineOfService);
+      pushToast(`Client request approved. Requisition #${requisition.id} created.`, 'success');
+      await loadClientRequests();
+      await loadWorkspace();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to approve client request.', 'error');
+    }
+  };
+
+  const rejectClientRequest = async (requestId: number, reason: string) => {
+    if (!reason.trim()) {
+      pushToast('Rejection reason is required.', 'error');
+      return;
+    }
+
+    try {
+      const approver = roleUserNames[userRole] || 'HR User';
+      await mockCareersService.rejectClientHiringRequest(requestId, approver, reason);
+      pushToast('Client request rejected.', 'info');
+      await loadClientRequests();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to reject client request.', 'error');
+    }
+  };
+
   const prefillRoleFromRequisition = (requisition: HiringRequisition) => {
     const department = workspace?.departments.find((item) => item.name === requisition.department);
 
@@ -707,6 +892,205 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
       setApplicationActionId(null);
     }
   };
+
+  // Requisition creation
+  const submitRequisition = async () => {
+    if (!requisitionForm.role_title.trim()) {
+      pushToast('Role title is required.', 'error');
+      return;
+    }
+
+    try {
+      setRequisitionSubmitting(true);
+      await mockCareersService.createRequisition({
+        role_title: requisitionForm.role_title.trim(),
+        department: requisitionForm.department.trim(),
+        line_of_service: requisitionForm.line_of_service,
+        budget_range: requisitionForm.budget_range.trim(),
+        open_positions: Number(requisitionForm.open_positions),
+        priority: requisitionForm.priority,
+        target_start_date: requisitionForm.target_start_date,
+        notes: requisitionForm.notes.trim(),
+        requested_by: roleUserNames[userRole],
+        requested_by_id: userId,
+      });
+      pushToast('Role requisition created successfully. Awaiting Line of Service approval.', 'success');
+      setShowRequisitionDialog(false);
+      setRequisitionForm({
+        role_title: '',
+        department: '',
+        line_of_service: 'TRDev',
+        budget_range: '',
+        open_positions: '1',
+        priority: 'Normal',
+        target_start_date: '',
+        notes: '',
+      });
+      await loadWorkspace();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to create requisition.', 'error');
+    } finally {
+      setRequisitionSubmitting(false);
+    }
+  };
+
+  // Candidate sourcing
+  const scoutCandidatesHandler = async () => {
+    if (!scoutingQuery.trim()) {
+      pushToast('Please enter a search query (skills/role).', 'error');
+      return;
+    }
+
+    try {
+      setIsScounting(true);
+      const results = await mockCareersService.scoutCandidates(scoutingQuery.trim(), Number(minExperience));
+      setScoutedCandidates(results.candidates || []);
+      setSelectedScoutedCandidates([]);
+      setShortlistedCount(0);
+      pushToast(`Found ${(results.candidates || []).length} candidate(s) with matching skills.`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to scout candidates.', 'error');
+    } finally {
+      setIsScounting(false);
+    }
+  };
+
+  // Generate LinkedIn outreach
+  const generateOutreachMessageHandler = async (candidate: any) => {
+    try {
+      setIsGeneratingMessage(true);
+      setOutreachCandidate(candidate);
+      const result = await mockCareersService.generateLinkedInOutreach(
+        candidate.name,
+        selectedJob?.title || selectedRequisition?.role_title || 'Open Role',
+        'Telerelation'
+      );
+      setOutreachMessage(result.message);
+      setShowOutreachDialog(true);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to generate outreach message.', 'error');
+    } finally {
+      setIsGeneratingMessage(false);
+    }
+  };
+
+  // Shortlist candidates
+  const shortlistCandidates = async () => {
+    if (selectedScoutedCandidates.length === 0) {
+      pushToast('Please select at least one candidate to shortlist.', 'error');
+      return;
+    }
+
+    try {
+      setIsScounting(true);
+      for (const candidate of scoutedCandidates.filter((c) => selectedScoutedCandidates.includes(c.name))) {
+        await mockCareersService.createCandidateApplication({
+          job_opening_id: selectedRequisition?.id || 1,
+          applicant_name: candidate.name,
+          applicant_email: candidate.email,
+          applicant_city: candidate.city || 'Not provided',
+          applicant_contact: candidate.phone || 'Not provided',
+          source: 'unipile_scout',
+          years_experience: Math.round(candidate.experience_years),
+          current_role: candidate.current_role || 'Not provided',
+          notes: `Scouted from Unipile. AI Score: ${candidate.ai_score}%`,
+          resume: candidate.profile_url || '',
+          cover_letter: '',
+          created_by_id: userId,
+          created_by_name: roleUserNames[userRole],
+          referrer_employee_id: null,
+        });
+      }
+      pushToast(`${selectedScoutedCandidates.length} candidate(s) shortlisted and added to pipeline.`, 'success');
+      setScoutedCandidates([]);
+      setSelectedScoutedCandidates([]);
+      setShowSourcingDialog(false);
+      await loadWorkspace();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to shortlist candidates.', 'error');
+    } finally {
+      setIsScounting(false);
+    }
+  };
+
+  // Load applicant detail/profile
+  const loadApplicantDetail = async (applicantId: number) => {
+    try {
+      setIsLoadingApplicantDetail(true);
+      setSelectedApplicantId(applicantId);
+      setShowApplicantDetail(true);
+
+      const profile = await mockCareersService.getCandidateProfile(applicantId);
+      setSelectedApplicantDetail(profile);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to load applicant profile.', 'error');
+    } finally {
+      setIsLoadingApplicantDetail(false);
+    }
+  };
+
+  // Schedule interview
+  const scheduleInterviewHandler = async () => {
+    if (!interviewForm.scheduled_at || !interviewForm.interviewer_name.trim()) {
+      pushToast('Please fill all interview details.', 'error');
+      return;
+    }
+
+    try {
+      setIsSchedulingInterview(true);
+      const result = await mockCareersService.scheduleInterview(
+        interviewApplicationId || 0,
+        interviewForm.stage,
+        interviewForm.interviewer_name.trim(),
+        interviewForm.scheduled_at,
+        Number(interviewForm.duration_minutes),
+        interviewForm.interviewer_notes.trim()
+      );
+
+      setLastCalendarInvite(result.calendarInvite);
+      if (result.calendarInvite) {
+        window.open(result.calendarInvite, '_blank', 'noopener,noreferrer');
+      }
+
+      pushToast(
+        `Interview scheduled successfully. Calendar invite sent to ${interviewForm.interviewer_name}.`,
+        'success'
+      );
+      setShowInterviewDialog(false);
+      setInterviewForm({
+        stage: 'technical',
+        interviewer_name: '',
+        scheduled_at: '',
+        duration_minutes: '60',
+        interviewer_notes: '',
+      });
+      await loadWorkspace();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to schedule interview.', 'error');
+    } finally {
+      setIsSchedulingInterview(false);
+    }
+  };
+
+  // Load analytics data
+  const loadAnalytics = async () => {
+    try {
+      setIsLoadingAnalytics(true);
+      const data = await mockCareersService.getHiringAnalytics(userRole);
+      setAnalyticsData(data);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to load analytics.', 'error');
+    } finally {
+      setIsLoadingAnalytics(false);
+    }
+  };
+
+  // Load analytics when tab changes to analytics
+  useEffect(() => {
+    if (activeTab === 'analytics' && userRole !== UserRole.EMPLOYEE && userRole !== UserRole.MANAGER) {
+      void loadAnalytics();
+    }
+  }, [activeTab, userRole]);
 
   if (loading) {
     return (
@@ -826,12 +1210,22 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
             subtitle="Hiring requests waiting for action."
             icon={Layers}
             actions={
-              <SearchField
-                value={requisitionQuery}
-                onChange={(event) => setRequisitionQuery(event.target.value)}
-                placeholder="Search requests"
-                className="w-full md:w-[320px]"
-              />
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                {userRole === UserRole.MANAGER && (
+                  <button
+                    onClick={() => setShowRequisitionDialog(true)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+                  >
+                    <Plus size={16} /> Create Requisition
+                  </button>
+                )}
+                <SearchField
+                  value={requisitionQuery}
+                  onChange={(event) => setRequisitionQuery(event.target.value)}
+                  placeholder="Search requests"
+                  className="flex-1 md:w-[320px]"
+                />
+              </div>
             }
           />
 
@@ -941,14 +1335,46 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
             icon={Briefcase}
             className="border-b-0 px-0 pt-0 pb-1"
             actions={
-              workspace.permissions.canCreateApplicants ? (
-                <button
-                  onClick={() => openCandidateDialog()}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-                >
-                  Add Candidate
-                </button>
-              ) : null
+              <div className="flex items-center gap-2 flex-wrap">
+                {userRole !== UserRole.EMPLOYEE && workspace.permissions.canCreateApplicants && (
+                  <button
+                    onClick={() => setShowSourcingDialog(true)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-purple-600 bg-white px-4 py-2 text-sm font-semibold text-purple-600 hover:bg-purple-50"
+                  >
+                    <Search size={16} /> Source Candidates
+                  </button>
+                )}
+                {userRole !== UserRole.EMPLOYEE && workspace.permissions.canCreateApplicants && (
+                  <button
+                    onClick={() => openCandidateDialog()}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Add Candidate
+                  </button>
+                )}
+                {userRole === UserRole.EMPLOYEE && workspace.permissions.canCreateApplicants && (
+                  <>
+                    <button
+                      onClick={() =>
+                        openCandidateDialog(undefined, {
+                          source: 'Direct',
+                          applicantName: roleUserNames[userRole],
+                          currentRole: 'Internal Applicant',
+                        })
+                      }
+                      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                    >
+                      Apply Internally
+                    </button>
+                    <button
+                      onClick={() => openCandidateDialog(undefined, { source: 'Referral' })}
+                      className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                    >
+                      Refer Candidate
+                    </button>
+                  </>
+                )}
+              </div>
             }
           />
 
@@ -1011,7 +1437,14 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
               />
             ) : (
               filteredJobs.map((job) => (
-                <div key={job.id} className="rounded-2xl border border-slate-100 bg-white p-4 space-y-4">
+                <div
+                  key={job.id}
+                  onClick={() => {
+                    setSelectedJobId(job.id);
+                    setShowJobDetail(true);
+                  }}
+                  className="rounded-2xl border border-slate-100 bg-white p-4 space-y-4 cursor-pointer hover:border-slate-300 hover:shadow-md transition"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h3 className="text-base font-bold text-slate-900">{job.title}</h3>
@@ -1049,17 +1482,49 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
                   </div>
 
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {workspace.permissions.canCreateApplicants && (
+                    {workspace.permissions.canCreateApplicants && userRole !== UserRole.EMPLOYEE && (
                       <button
-                        onClick={() => openCandidateDialog(job.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCandidateDialog(job.id);
+                        }}
                         className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         Add Candidate
                       </button>
                     )}
+                    {workspace.permissions.canCreateApplicants && userRole === UserRole.EMPLOYEE && (
+                      <>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCandidateDialog(job.id, {
+                              source: 'Direct',
+                              applicantName: roleUserNames[userRole],
+                              currentRole: 'Internal Applicant',
+                            });
+                          }}
+                          className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          Apply Internally
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCandidateDialog(job.id, { source: 'Referral' });
+                          }}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Refer Candidate
+                        </button>
+                      </>
+                    )}
                     {workspace.permissions.canCreateJobs && (
                       <button
-                        onClick={() => void toggleJobStatus(job)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void toggleJobStatus(job);
+                        }}
                         disabled={jobActionId === job.id}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60 ${
                           job.is_active ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'
@@ -1166,28 +1631,43 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
 
                     <p className="mt-3 text-sm text-slate-600">{compactText(application.notes || 'No notes added.', 180)}</p>
 
-                    <div className="mt-4 flex flex-col md:flex-row md:items-center gap-2">
+                    <div className="mt-4 flex flex-col md:flex-row md:items-center gap-2 flex-wrap">
                       <div className="rounded-lg bg-slate-50 px-2 py-1 text-xs text-slate-500 w-fit">
                         Updated {formatDateTime(application.updated_at)}
                       </div>
 
-                      {workspace.permissions.canAdvanceStage && (
-                        <div className="flex items-center gap-2 md:ml-auto">
-                          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Move Stage</label>
-                          <select
-                            value={application.status}
-                            onChange={(event) => void updateApplicationStatus(application.id, event.target.value as ApplicationStatus)}
-                            disabled={applicationActionId === application.id}
-                            className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-60"
+                      <div className="flex items-center gap-2 md:ml-auto flex-wrap">
+                        {(application.status === 'shortlist' || application.status === 'interview' || application.status === 'offer') && (
+                          <button
+                            onClick={() => {
+                              setInterviewApplicationId(application.id);
+                              setLastCalendarInvite('');
+                              setShowInterviewDialog(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-cyan-600 bg-white px-3 py-1.5 text-xs font-semibold text-cyan-600 hover:bg-cyan-50"
                           >
-                            {(Object.keys(applicationStatusLabel) as ApplicationStatus[]).map((status) => (
-                              <option key={status} value={status}>
-                                {applicationStatusLabel[status]}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                            <CalendarClock size={14} /> Schedule
+                          </button>
+                        )}
+
+                        {workspace.permissions.canAdvanceStage && (
+                          <>
+                            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Move Stage</label>
+                            <select
+                              value={application.status}
+                              onChange={(event) => void updateApplicationStatus(application.id, event.target.value as ApplicationStatus)}
+                              disabled={applicationActionId === application.id}
+                              className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-60"
+                            >
+                              {(Object.keys(applicationStatusLabel) as ApplicationStatus[]).map((status) => (
+                                <option key={status} value={status}>
+                                  {applicationStatusLabel[status]}
+                                </option>
+                              ))}
+                            </select>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))
@@ -1269,14 +1749,22 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
 
                   <p className="text-sm text-slate-600">{compactText(applicant.notes || 'No notes added.', 160)}</p>
 
-                  {workspace.permissions.canCreateApplicants && (
+                  <div className="flex gap-2">
                     <button
-                      onClick={() => openCandidateDialog()}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      onClick={() => void loadApplicantDetail(applicant.id)}
+                      className="flex-1 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                     >
-                      Create New Application
+                      View Profile
                     </button>
-                  )}
+                    {workspace.permissions.canCreateApplicants && (
+                      <button
+                        onClick={() => openCandidateDialog()}
+                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        New Application
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))
             )}
@@ -1457,6 +1945,155 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
               ))
             )}
           </div>
+        </SectionCard>
+      )}
+
+      {activeTab === 'client-requests' && (
+        <SectionCard className="p-5 space-y-4">
+          <SectionHeader
+            title={userRole === UserRole.CLIENT ? 'My Hiring Requests' : 'Client Requests'}
+            subtitle={userRole === UserRole.CLIENT ? 'Submit and track hiring needs.' : 'Review and approve client hiring requests.'}
+            icon={FileSearch}
+            className="border-b-0 px-0 pt-0 pb-1"
+            actions={
+              userRole === UserRole.CLIENT ? (
+                <button
+                  onClick={() => setShowClientRequestDialog(true)}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 flex items-center gap-2"
+                >
+                  <Plus size={16} />
+                  Request Hiring
+                </button>
+              ) : null
+            }
+          />
+
+          {isLoadingClientRequests ? (
+            <div className="text-center py-12 text-slate-500">Loading client requests...</div>
+          ) : clientRequests.length === 0 ? (
+            <EmptyState 
+              title={userRole === UserRole.CLIENT ? 'No requests yet' : 'No client requests'} 
+              description={userRole === UserRole.CLIENT ? 'Submit your first hiring request.' : 'No pending client requests to review.'} 
+              icon={FileSearch} 
+            />
+          ) : (
+            <div className="space-y-3">
+              {clientRequests.map((request) => (
+                <div key={request.id} className="rounded-xl border border-slate-200 bg-white p-5 hover:shadow-md transition-shadow">
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-base font-bold text-slate-900">{request.role_title}</h4>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                            request.status === 'pending'
+                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                              : request.status === 'approved' || request.status === 'requisition_created'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border border-rose-200'
+                          }`}
+                        >
+                          {request.status === 'requisition_created' ? 'Requisition Created' : request.status.charAt(0).toUpperCase() + request.status.slice(1)}
+                        </span>
+                        {request.urgency === 'Critical' && (
+                          <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-red-100 text-red-700 border border-red-200">
+                            🔥 Critical
+                          </span>
+                        )}
+                        {request.urgency === 'High' && (
+                          <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-orange-100 text-orange-700 border border-orange-200">
+                            High Priority
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                        <span className="flex items-center gap-1">
+                          <Briefcase size={12} />
+                          {request.department}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Users size={12} />
+                          {request.positions_needed} {request.positions_needed === 1 ? 'position' : 'positions'}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <CalendarClock size={12} />
+                          Requested {new Date(request.requested_at).toLocaleDateString()}
+                        </span>
+                        {userRole !== UserRole.CLIENT && (
+                          <span className="flex items-center gap-1 font-semibold">
+                            Client: {request.client_name}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-3 text-sm text-slate-700">
+                        <span className="font-semibold">Budget Code:</span> {request.budget_code}
+                      </p>
+                      {request.special_requirements && (
+                        <p className="mt-2 text-sm text-slate-600">
+                          <span className="font-semibold">Requirements:</span> {request.special_requirements}
+                        </p>
+                      )}
+                      {request.status === 'rejected' && request.rejection_reason && (
+                        <div className="mt-3 rounded-lg bg-rose-50 border border-rose-200 p-3">
+                          <p className="text-xs font-semibold text-rose-900 mb-1">Rejection Reason</p>
+                          <p className="text-sm text-rose-700">{request.rejection_reason}</p>
+                          <p className="text-xs text-rose-600 mt-1">Reviewed by {request.reviewed_by} on {request.reviewed_at ? new Date(request.reviewed_at).toLocaleDateString() : 'N/A'}</p>
+                        </div>
+                      )}
+                      {request.status === 'requisition_created' && request.requisition_id && (
+                        <div className="mt-3 rounded-lg bg-blue-50 border border-blue-200 p-3">
+                          <p className="text-sm font-semibold text-blue-900">
+                            ✓ Requisition #{request.requisition_id} created successfully
+                          </p>
+                          <p className="text-xs text-blue-700 mt-1">
+                            Approved by {request.reviewed_by} on {request.reviewed_at ? new Date(request.reviewed_at).toLocaleDateString() : 'N/A'}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {(userRole === UserRole.HR || userRole === UserRole.ADMIN) && request.status === 'pending' && (
+                    <div className="mt-4 pt-4 border-t border-slate-100 flex items-center gap-3">
+                      <div className="flex-1 flex items-center gap-2">
+                        <label className="text-xs font-semibold text-slate-600">Line of Service:</label>
+                        <select
+                          id={`los-${request.id}`}
+                          className="text-sm rounded-lg border border-slate-200 px-2 py-1"
+                          defaultValue="TRDev"
+                        >
+                          <option value="TRDev">TRDev</option>
+                          <option value="TRBuild">TRBuild</option>
+                          <option value="TRFinance">TRFinance</option>
+                        </select>
+                      </div>
+                      <button
+                        onClick={() => {
+                          const select = document.getElementById(`los-${request.id}`) as HTMLSelectElement;
+                          const los = select.value as 'TRDev' | 'TRBuild' | 'TRFinance';
+                          void approveClientRequest(request.id, los);
+                        }}
+                        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                      >
+                        <CheckCircle2 size={14} className="inline mr-1" />
+                        Approve
+                      </button>
+                      <button
+                        onClick={() => {
+                          const reason = prompt('Enter rejection reason:');
+                          if (reason) void rejectClientRequest(request.id, reason);
+                        }}
+                        className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"
+                      >
+                        <CircleAlert size={14} className="inline mr-1" />
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </SectionCard>
       )}
 
@@ -1820,6 +2457,118 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
         </div>
       )}
 
+      {showClientRequestDialog && (
+        <div className="fixed inset-0 z-[78] m-0 p-0 bg-slate-900/45">
+          <div className="min-h-full w-full flex items-center justify-center p-4">
+            <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-xl font-bold text-slate-900">Request Hiring</h3>
+                  <p className="text-sm text-slate-500 mt-1">Submit a hiring request for HR review and approval.</p>
+                </div>
+                <button onClick={() => setShowClientRequestDialog(false)} className="rounded-full p-2 text-slate-500 hover:bg-slate-100">
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Role Title *</label>
+                    <input
+                      value={clientRequestForm.role_title}
+                      onChange={(event) => setClientRequestForm((prev) => ({ ...prev, role_title: event.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      placeholder="e.g., Senior Software Engineer"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Department *</label>
+                    <input
+                      value={clientRequestForm.department}
+                      onChange={(event) => setClientRequestForm((prev) => ({ ...prev, department: event.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      placeholder="e.g., Engineering"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Positions Needed *</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={clientRequestForm.positions_needed}
+                      onChange={(event) => setClientRequestForm((prev) => ({ ...prev, positions_needed: event.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Budget Code *</label>
+                    <input
+                      value={clientRequestForm.budget_code}
+                      onChange={(event) => setClientRequestForm((prev) => ({ ...prev, budget_code: event.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      placeholder="e.g., CLIENT-2026-Q1"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Urgency</label>
+                    <select
+                      value={clientRequestForm.urgency}
+                      onChange={(event) => setClientRequestForm((prev) => ({ ...prev, urgency: event.target.value as any }))}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    >
+                      <option value="Low">Low</option>
+                      <option value="Normal">Normal</option>
+                      <option value="High">High</option>
+                      <option value="Critical">Critical</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Special Requirements</label>
+                  <textarea
+                    rows={4}
+                    value={clientRequestForm.special_requirements}
+                    onChange={(event) => setClientRequestForm((prev) => ({ ...prev, special_requirements: event.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm resize-none"
+                    placeholder="Describe any specific skills, certifications, or experience required..."
+                  />
+                </div>
+
+                <div className="rounded-lg bg-blue-50 border border-blue-200 p-4">
+                  <p className="text-xs text-blue-900">
+                    <span className="font-semibold">Note:</span> Your request will be reviewed by HR/Admin team. Once approved, an internal requisition will be created and you'll be notified.
+                  </p>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    onClick={() => setShowClientRequestDialog(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => void submitClientRequest()}
+                    disabled={isSubmittingClientRequest}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                  >
+                    {isSubmittingClientRequest ? 'Submitting...' : 'Submit Request'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* AI Job Description Dialog */}
       {showJDDialog && jdRequisition && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
@@ -1902,6 +2651,862 @@ export const Careers: React.FC<CareersProps> = ({ userRole, userId }) => {
                 className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-medium shadow-lg hover:shadow-xl transition disabled:opacity-50"
               >
                 Save & Approve Requisition
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Requisition Creation Dialog */}
+      {showRequisitionDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div className="bg-gradient-to-r from-blue-600 to-cyan-600 text-white px-8 py-6 rounded-t-2xl">
+              <h2 className="text-2xl font-bold">Create Role Requisition</h2>
+              <p className="text-sm text-white/80 mt-1">Request a new role that requires Line of Service approval</p>
+            </div>
+
+            <div className="px-8 py-6 space-y-5">
+              <div className="grid grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Role Title *</label>
+                  <input
+                    type="text"
+                    value={requisitionForm.role_title}
+                    onChange={(e) => setRequisitionForm({ ...requisitionForm, role_title: e.target.value })}
+                    placeholder="e.g., Senior Frontend Developer"
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Department *</label>
+                  <input
+                    type="text"
+                    value={requisitionForm.department}
+                    onChange={(e) => setRequisitionForm({ ...requisitionForm, department: e.target.value })}
+                    placeholder="e.g., Software Development"
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Line of Service *</label>
+                  <select
+                    value={requisitionForm.line_of_service}
+                    onChange={(e) => setRequisitionForm({ ...requisitionForm, line_of_service: e.target.value as LineOfService })}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  >
+                    <option value="TRBuild">TR Build (Rahim)</option>
+                    <option value="TRDev">TR Dev (Saad)</option>
+                    <option value="TRFinance">TR Finance (Auraib)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Open Positions *</label>
+                  <input
+                    type="number"
+                    value={requisitionForm.open_positions}
+                    onChange={(e) => setRequisitionForm({ ...requisitionForm, open_positions: e.target.value })}
+                    min="1"
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Budget Range</label>
+                  <input
+                    type="text"
+                    value={requisitionForm.budget_range}
+                    onChange={(e) => setRequisitionForm({ ...requisitionForm, budget_range: e.target.value })}
+                    placeholder="e.g., $80K - $120K"
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Priority</label>
+                  <select
+                    value={requisitionForm.priority}
+                    onChange={(e) => setRequisitionForm({ ...requisitionForm, priority: e.target.value as 'Normal' | 'High' | 'Critical' })}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  >
+                    <option value="Normal">Normal</option>
+                    <option value="High">High</option>
+                    <option value="Critical">Critical</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Target Start Date</label>
+                <input
+                  type="date"
+                  value={requisitionForm.target_start_date}
+                  onChange={(e) => setRequisitionForm({ ...requisitionForm, target_start_date: e.target.value })}
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Notes</label>
+                <textarea
+                  value={requisitionForm.notes}
+                  onChange={(e) => setRequisitionForm({ ...requisitionForm, notes: e.target.value })}
+                  rows={3}
+                  placeholder="Any additional context about the role..."
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="bg-gray-50 border-t border-gray-200 px-8 py-6 flex justify-end gap-3 rounded-b-2xl">
+              <button
+                onClick={() => setShowRequisitionDialog(false)}
+                disabled={requisitionSubmitting}
+                className="px-6 py-2.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100 transition disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void submitRequisition()}
+                disabled={requisitionSubmitting}
+                className="px-6 py-2.5 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 transition disabled:opacity-50"
+              >
+                {requisitionSubmitting ? 'Submitting...' : 'Submit for Approval'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Candidate Sourcing Dialog */}
+      {showSourcingDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-gradient-to-r from-purple-600 to-pink-600 text-white px-8 py-6 rounded-t-2xl">
+              <div className="flex items-center gap-3">
+                <Search className="w-6 h-6" />
+                <div>
+                  <h2 className="text-2xl font-bold">Source Candidates with Unipile</h2>
+                  <p className="text-sm text-white/80 mt-1">Search and scout candidates with AI scoring</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-8 py-6 space-y-6">
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Search Skills or Role</label>
+                  <input
+                    type="text"
+                    value={scoutingQuery}
+                    onChange={(e) => setScoutingQuery(e.target.value)}
+                    placeholder="e.g., React, Node.js, DevOps"
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">Minimum Experience (years)</label>
+                    <input
+                      type="number"
+                      value={minExperience}
+                      onChange={(e) => setMinExperience(e.target.value)}
+                      min="0"
+                      className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      onClick={() => void scoutCandidatesHandler()}
+                      disabled={isScounting || !scoutingQuery.trim()}
+                      className="w-full px-4 py-2.5 rounded-lg bg-purple-600 text-white font-medium hover:bg-purple-700 transition disabled:opacity-50"
+                    >
+                      {isScounting ? 'Scouting...' : 'Scout Candidates'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {scoutedCandidates.length > 0 && (
+                <div className="space-y-4">
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+                    <p className="text-sm text-amber-900">
+                      Found {scoutedCandidates.length} candidate(s). Select candidates to shortlist and add to pipeline.
+                    </p>
+                  </div>
+
+                  <div className="space-y-3">
+                    {scoutedCandidates.map((candidate) => (
+                      <div key={candidate.name} className="border border-gray-200 rounded-lg p-4 hover:bg-gray-50 transition">
+                        <div className="flex items-start gap-4">
+                          <input
+                            type="checkbox"
+                            checked={selectedScoutedCandidates.includes(candidate.name)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedScoutedCandidates([...selectedScoutedCandidates, candidate.name]);
+                                setShortlistedCount(shortlistedCount + 1);
+                              } else {
+                                setSelectedScoutedCandidates(selectedScoutedCandidates.filter((n) => n !== candidate.name));
+                                setShortlistedCount(Math.max(0, shortlistedCount - 1));
+                              }
+                            }}
+                            className="mt-1"
+                          />
+                          <div className="flex-1">
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <h3 className="font-semibold text-gray-900">{candidate.name}</h3>
+                                <p className="text-sm text-gray-600 mt-0.5">{candidate.current_role}</p>
+                              </div>
+                              <div className="text-right">
+                                <div className="inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-1">
+                                  <Sparkles className="w-4 h-4 text-emerald-600" />
+                                  <span className="text-sm font-semibold text-emerald-700">{candidate.ai_score}% match</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-4 gap-3 mt-3 text-sm">
+                              <div>
+                                <p className="text-xs text-gray-500">Location</p>
+                                <p className="font-medium text-gray-900">{candidate.city}</p>
+                              </div>
+                              <div>
+                                <p className="text-xs text-gray-500">Experience</p>
+                                <p className="font-medium text-gray-900">{candidate.experience_years}yrs</p>
+                              </div>
+                              <div>
+                                <p className="text-xs text-gray-500">Email</p>
+                                <p className="font-medium text-gray-900 truncate">{candidate.email}</p>
+                              </div>
+                              <div>
+                                <button
+                                  onClick={() => void generateOutreachMessageHandler(candidate)}
+                                  className="text-purple-600 hover:text-purple-700 font-medium text-xs"
+                                >
+                                  LinkedIn Msg
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-8 py-6 flex justify-between gap-3 rounded-b-2xl">
+              <div className="flex-1">
+                {selectedScoutedCandidates.length > 0 && (
+                  <p className="text-sm text-gray-600">
+                    <span className="font-semibold text-gray-900">{shortlistedCount}</span> candidate(s) selected for shortlisting
+                  </p>
+                )}
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setShowSourcingDialog(false)}
+                  disabled={isScounting}
+                  className="px-6 py-2.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100 transition disabled:opacity-50"
+                >
+                  Close
+                </button>
+                <button
+                  onClick={() => void shortlistCandidates()}
+                  disabled={isScounting || selectedScoutedCandidates.length === 0}
+                  className="px-6 py-2.5 rounded-lg bg-purple-600 text-white font-medium hover:bg-purple-700 transition disabled:opacity-50"
+                >
+                  {isScounting ? 'Processing...' : `Shortlist (${shortlistedCount})`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Job Detail Modal - Shows all candidates for a job */}
+      {showJobDetail && selectedJob && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-8 py-6 rounded-t-2xl flex justify-between items-center">
+              <div className="flex items-center gap-3">
+                <Briefcase className="w-6 h-6" />
+                <div>
+                  <h2 className="text-2xl font-bold">{selectedJob.title}</h2>
+                  <p className="text-sm text-white/80 mt-1">{selectedJob.department.name} • {selectedJob.location}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowJobDetail(false)}
+                className="text-white/60 hover:text-white text-2xl"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="px-8 py-6 space-y-6">
+              {/* Job Overview */}
+              <div className="grid grid-cols-4 gap-4">
+                <div className="bg-blue-50 rounded-lg p-4">
+                  <p className="text-xs text-blue-600 font-medium">Status</p>
+                  <p className="text-lg font-bold text-blue-900 mt-2">
+                    {selectedJob.is_active ? '✓ Active' : '○ Closed'}
+                  </p>
+                </div>
+                <div className="bg-purple-50 rounded-lg p-4">
+                  <p className="text-xs text-purple-600 font-medium">Work Type</p>
+                  <p className="text-lg font-bold text-purple-900 mt-2">{workTypeLabel(selectedJob.work_type)}</p>
+                </div>
+                <div className="bg-emerald-50 rounded-lg p-4">
+                  <p className="text-xs text-emerald-600 font-medium">Employment</p>
+                  <p className="text-lg font-bold text-emerald-900 mt-2">{employmentTypeLabel(selectedJob.employment_type)}</p>
+                </div>
+                <div className="bg-amber-50 rounded-lg p-4">
+                  <p className="text-xs text-amber-600 font-medium">Applications</p>
+                  <p className="text-lg font-bold text-amber-900 mt-2">{applicationsForSelectedJob.length}</p>
+                </div>
+              </div>
+
+              {/* Job Description */}
+              <div className="border-t pt-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-3">Job Description</h3>
+                <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{selectedJob.description}</p>
+              </div>
+
+              {/* Skills Required */}
+              {selectedJob.skills_required.length > 0 && (
+                <div className="border-t pt-6">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-3">Required Skills</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedJob.skills_required.map((skill) => (
+                      <span key={skill.id} className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-3 py-1 text-sm font-medium text-blue-700">
+                        {skill.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Candidates for this Role */}
+              <div className="border-t pt-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-lg font-semibold text-gray-900">
+                    Candidates ({applicationsForSelectedJob.length})
+                  </h3>
+                  <div className="flex gap-2">
+                    {workspace?.permissions.canCreateApplicants && userRole !== UserRole.EMPLOYEE && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCandidateDialog();
+                          setShowJobDetail(false);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
+                      >
+                        + Add Candidate
+                      </button>
+                    )}
+                    {workspace?.permissions.canCreateApplicants && userRole === UserRole.EMPLOYEE && (
+                      <div className="flex gap-2">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCandidateDialog(selectedJob.id, {
+                              source: 'Direct',
+                              applicantName: roleUserNames[userRole],
+                              currentRole: 'Internal Applicant',
+                            });
+                            setShowJobDetail(false);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700"
+                        >
+                          Apply Internally
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCandidateDialog(selectedJob.id, { source: 'Referral' });
+                            setShowJobDetail(false);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
+                        >
+                          Refer Candidate
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-3">
+                  <p className="text-sm text-blue-800">
+                    <span className="font-semibold">LinkedIn / Unipile sourcing:</span> Use <span className="font-semibold">LinkedIn Text</span> on each candidate to preview outreach text for the role you are currently hiring.
+                  </p>
+                </div>
+
+                {applicationsForSelectedJob.length === 0 ? (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-6 text-center">
+                    <Users className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+                    <p className="text-sm text-slate-600">No candidates have applied yet.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {applicationsForSelectedJob.map((application) => (
+                      <div
+                        key={application.id}
+                        className="border border-gray-200 rounded-lg p-4 hover:border-gray-300 transition bg-white"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div 
+                            className="flex-1 cursor-pointer" 
+                            onClick={() => {
+                              void loadApplicantDetail(application.applicant.id);
+                              setShowJobDetail(false);
+                            }}
+                          >
+                            <h4 className="font-semibold text-gray-900 hover:text-indigo-600">{application.applicant.name}</h4>
+                            <p className="text-sm text-gray-600 mt-1">{application.applicant.current_role || 'No current role'}</p>
+                            <p className="text-xs text-gray-500 mt-2">{application.applicant.email}</p>
+                          </div>
+                          
+                          <div className="flex flex-col gap-2 items-end">
+                            {(workspace?.permissions.canAdvanceStage) && (
+                              <select
+                                value={application.status}
+                                onChange={(e) => {
+                                  e.stopPropagation();
+                                  void updateApplicationStatus(application.id, e.target.value as ApplicationStatus);
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-xs font-semibold px-3 py-1 rounded-full border border-slate-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              >
+                                <option value="new">🆕 New</option>
+                                <option value="in-review">🔎 In Review</option>
+                                <option value="shortlisted">⭐ Shortlisted</option>
+                                <option value="interviewed">🎯 Interviewed</option>
+                                <option value="offered">💼 Offered</option>
+                                <option value="rejected">❌ Rejected</option>
+                              </select>
+                            )}
+                            {!workspace?.permissions.canAdvanceStage && (
+                              <span className={`inline-flex px-3 py-1 rounded-full text-xs font-semibold ${applicationStatusTone[application.status]}`}>
+                                {applicationStatusLabel[application.status]}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-3 mt-3 text-sm">
+                          <div>
+                            <p className="text-xs text-gray-500 font-medium">Experience</p>
+                            <p className="text-gray-900 font-semibold">{application.applicant.years_experience}+ years</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500 font-medium">Location</p>
+                            <p className="text-gray-900 font-semibold">{application.applicant.city || 'N/A'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500 font-medium">Applied</p>
+                            <p className="text-gray-900 font-semibold">{formatDate(application.applied_at)}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500 font-medium">Source</p>
+                            <p className="text-gray-900 font-semibold">{application.applicant.source}</p>
+                          </div>
+                        </div>
+
+                        {application.notes && (
+                          <p className="text-sm text-gray-600 mt-3 italic border-l-2 border-gray-300 pl-3">"{compactText(application.notes, 120)}"</p>
+                        )}
+
+                        <div className="mt-3 pt-3 border-t border-gray-100 flex flex-wrap items-center gap-2">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const subject = encodeURIComponent(`Regarding your application for ${selectedJob.title}`);
+                              const body = encodeURIComponent(`Hi ${application.applicant.name},\n\nWe are reviewing your profile for ${selectedJob.title}.\n\nRegards,\nHR Team`);
+                              window.open(`mailto:${application.applicant.email}?subject=${subject}&body=${body}`);
+                              void mockCareersService.addCandidateCommunication(
+                                application.applicant.id,
+                                'email',
+                                `Application update for ${selectedJob.title}`,
+                                'Opened email composer from Open Roles candidate card.',
+                                roleUserNames[userRole]
+                              );
+                            }}
+                            className="text-sm font-semibold text-slate-600 hover:text-slate-800 inline-flex items-center gap-1"
+                          >
+                            <Send size={14} />
+                            Send Email
+                          </button>
+
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void generateOutreachMessageHandler(application.applicant);
+                            }}
+                            className="text-sm font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1"
+                          >
+                            <Sparkles size={14} />
+                            LinkedIn Text
+                          </button>
+
+                          {workspace?.permissions.canAdvanceStage && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setInterviewApplicationId(application.id);
+                                setLastCalendarInvite('');
+                                setShowInterviewDialog(true);
+                              }}
+                              className="text-sm font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+                            >
+                              <CalendarClock size={14} />
+                              Schedule Interview
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-8 py-6 flex justify-end rounded-b-2xl">
+              <button
+                onClick={() => setShowJobDetail(false)}
+                className="px-6 py-2.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100 transition"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LinkedIn Outreach Preview */}
+      {showOutreachDialog && outreachCandidate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-gradient-to-r from-blue-600 to-cyan-600 text-white px-8 py-6 rounded-t-2xl">
+              <div className="flex items-center gap-3">
+                <Sparkles className="w-6 h-6" />
+                <div>
+                  <h2 className="text-2xl font-bold">LinkedIn Outreach Text</h2>
+                  <p className="text-sm text-white/80 mt-1">Auto-generated message for {outreachCandidate.name}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-8 py-6 space-y-4">
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
+                <p className="text-sm text-blue-800">
+                  These candidate details are sourced from LinkedIn/Unipile based on the role you are currently hiring for.
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Message Preview</p>
+                <pre className="text-sm text-slate-700 whitespace-pre-wrap font-sans">{outreachMessage}</pre>
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-8 py-6 flex justify-end gap-3 rounded-b-2xl">
+              <button
+                onClick={() => {
+                  setShowOutreachDialog(false);
+                  setOutreachMessage('');
+                }}
+                className="px-6 py-2.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100 transition"
+              >
+                Close
+              </button>
+              <button
+                onClick={() => {
+                  if (outreachMessage) {
+                    void navigator.clipboard.writeText(outreachMessage);
+                    pushToast('LinkedIn text copied.', 'success');
+                  }
+                }}
+                className="px-6 py-2.5 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 transition"
+              >
+                Copy Text
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Candidate Profile Modal */}
+      {showApplicantDetail && selectedApplicantDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-gradient-to-r from-indigo-600 to-blue-600 text-white px-8 py-6 rounded-t-2xl flex justify-between items-center">
+              <div className="flex items-center gap-3">
+                <Users className="w-6 h-6" />
+                <div>
+                  <h2 className="text-2xl font-bold">{selectedApplicantDetail.name}</h2>
+                  <p className="text-sm text-white/80 mt-1">{selectedApplicantDetail.email}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowApplicantDetail(false)}
+                className="text-white/60 hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+
+            {isLoadingApplicantDetail ? (
+              <div className="flex flex-col items-center justify-center py-12">
+                <div className="w-16 h-16 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4" />
+                <p className="text-gray-600 font-medium">Loading candidate profile...</p>
+              </div>
+            ) : (
+              <div className="px-8 py-6 space-y-6">
+                {/* Profile Summary */}
+                <div className="grid grid-cols-4 gap-4">
+                  <div className="bg-blue-50 rounded-lg p-4">
+                    <p className="text-xs text-blue-600 font-medium">AI Score</p>
+                    <p className="text-2xl font-bold text-blue-900 mt-2">{selectedApplicantDetail.ai_score}%</p>
+                  </div>
+                  <div className="bg-purple-50 rounded-lg p-4">
+                    <p className="text-xs text-purple-600 font-medium">Experience</p>
+                    <p className="text-2xl font-bold text-purple-900 mt-2">{selectedApplicantDetail.years_experience}+ yrs</p>
+                  </div>
+                  <div className="bg-emerald-50 rounded-lg p-4">
+                    <p className="text-xs text-emerald-600 font-medium">Location</p>
+                    <p className="text-lg font-bold text-emerald-900 mt-2">{selectedApplicantDetail.current_city || 'N/A'}</p>
+                  </div>
+                  <div className="bg-amber-50 rounded-lg p-4">
+                    <p className="text-xs text-amber-600 font-medium">Phone</p>
+                    <p className="text-lg font-bold text-amber-900 mt-2">{selectedApplicantDetail.phone || 'N/A'}</p>
+                  </div>
+                </div>
+
+                {/* Work Experience */}
+                {selectedApplicantDetail.work_experience && selectedApplicantDetail.work_experience.length > 0 && (
+                  <div className="border-t pt-6">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Work Experience</h3>
+                    <div className="space-y-4">
+                      {selectedApplicantDetail.work_experience.map((exp: any, idx: number) => (
+                        <div key={idx} className="border border-gray-200 rounded-lg p-4">
+                          <div className="flex justify-between items-start">
+                            <div>
+                              <h4 className="font-semibold text-gray-900">{exp.title}</h4>
+                              <p className="text-sm text-gray-600">{exp.company}</p>
+                            </div>
+                            <span className="text-xs font-medium text-gray-500">{exp.duration}</span>
+                          </div>
+                          {exp.description && <p className="text-sm text-gray-600 mt-2">{exp.description}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Communications */}
+                {selectedApplicantDetail.communications && selectedApplicantDetail.communications.length > 0 && (
+                  <div className="border-t pt-6">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Communication History</h3>
+                    <div className="space-y-3">
+                      {selectedApplicantDetail.communications.map((comm: any, idx: number) => (
+                        <div key={idx} className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                          <div className="flex justify-between items-start mb-2">
+                            <p className="font-medium text-gray-900 capitalize">{comm.type}</p>
+                            <span className="text-xs text-gray-500">{formatDateTime(comm.sent_at)}</span>
+                          </div>
+                          {comm.subject && <p className="text-sm font-medium text-gray-700 mb-1">{comm.subject}</p>}
+                          {comm.message && <p className="text-sm text-gray-600">{comm.message}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Interview History */}
+                {selectedApplicantDetail.interviews && selectedApplicantDetail.interviews.length > 0 && (
+                  <div className="border-t pt-6">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Interview History</h3>
+                    <div className="space-y-3">
+                      {selectedApplicantDetail.interviews.map((interview: any, idx: number) => (
+                        <div key={idx} className="border border-blue-200 rounded-lg bg-blue-50 p-4">
+                          <div className="flex justify-between items-start">
+                            <div>
+                              <p className="font-semibold text-gray-900 capitalize">{interview.stage} Interview</p>
+                              <p className="text-sm text-gray-600">Interviewer: {interview.interviewer_name}</p>
+                            </div>
+                            <span className="text-xs font-medium text-gray-500">{formatDateTime(interview.scheduled_at)}</span>
+                          </div>
+                          {interview.feedback && <p className="text-sm text-gray-700 mt-2">Feedback: {interview.feedback}</p>}
+                          {interview.recording_url && (
+                            <a href={interview.recording_url} className="text-xs text-blue-600 hover:text-blue-700 mt-2 inline-flex items-center gap-1">
+                              View Recording →
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Tags */}
+                {selectedApplicantDetail.tags && selectedApplicantDetail.tags.length > 0 && (
+                  <div className="border-t pt-6">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Tags</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedApplicantDetail.tags.map((tag: string, idx: number) => (
+                        <span key={idx} className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-3 py-1 text-sm font-medium text-indigo-700">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-8 py-6 flex justify-end rounded-b-2xl">
+              <button
+                onClick={() => setShowApplicantDetail(false)}
+                className="px-6 py-2.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100 transition"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interview Scheduling Dialog */}
+      {showInterviewDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div className="bg-gradient-to-r from-cyan-600 to-blue-600 text-white px-8 py-6 rounded-t-2xl">
+              <div className="flex items-center gap-3">
+                <CalendarClock className="w-6 h-6" />
+                <div>
+                  <h2 className="text-2xl font-bold">Schedule Interview</h2>
+                  <p className="text-sm text-white/80 mt-1">Calendar invite will be sent to the interviewer</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-8 py-6 space-y-5">
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Interview Stage *</label>
+                <select
+                  value={interviewForm.stage}
+                  onChange={(e) => setInterviewForm({ ...interviewForm, stage: e.target.value as any })}
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                >
+                  <option value="technical">Technical Round</option>
+                  <option value="behavioral">Behavioral Round</option>
+                  <option value="cultural-fit">Cultural Fit</option>
+                  <option value="final">Final Round</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Interviewer Name *</label>
+                <input
+                  type="text"
+                  value={interviewForm.interviewer_name}
+                  onChange={(e) => setInterviewForm({ ...interviewForm, interviewer_name: e.target.value })}
+                  placeholder="e.g., John Smith"
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Date & Time *</label>
+                  <input
+                    type="datetime-local"
+                    value={interviewForm.scheduled_at}
+                    onChange={(e) => setInterviewForm({ ...interviewForm, scheduled_at: e.target.value })}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">Duration (minutes) *</label>
+                  <input
+                    type="number"
+                    value={interviewForm.duration_minutes}
+                    onChange={(e) => setInterviewForm({ ...interviewForm, duration_minutes: e.target.value })}
+                    min="15"
+                    max="180"
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Interviewer Notes</label>
+                <textarea
+                  value={interviewForm.interviewer_notes}
+                  onChange={(e) => setInterviewForm({ ...interviewForm, interviewer_notes: e.target.value })}
+                  rows={3}
+                  placeholder="Add notes for this interview round..."
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-transparent resize-none"
+                />
+              </div>
+
+              {lastCalendarInvite && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+                  <p className="text-sm text-emerald-800">
+                    Calendar link created successfully.
+                  </p>
+                  <a
+                    href={lastCalendarInvite}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+                  >
+                    Open Google Calendar invite →
+                  </a>
+                </div>
+              )}
+
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                <div className="flex items-start gap-3">
+                  <CircleAlert className="w-5 h-5 text-blue-600 mt-0.5" />
+                  <div>
+                    <h4 className="font-semibold text-blue-900">Interview Details</h4>
+                    <ul className="text-sm text-blue-700 mt-2 space-y-1 list-disc list-inside">
+                      <li>Calendar invite will be sent to hr@telerelation.com</li>
+                      <li>Interview will be recorded and stored on Google Drive</li>
+                      <li>Candidate will receive calendar invite automatically</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 border-t border-gray-200 px-8 py-6 flex justify-end gap-3 rounded-b-2xl">
+              <button
+                onClick={() => {
+                  setShowInterviewDialog(false);
+                  setLastCalendarInvite('');
+                }}
+                disabled={isSchedulingInterview}
+                className="px-6 py-2.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100 transition disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void scheduleInterviewHandler()}
+                disabled={isSchedulingInterview}
+                className="px-6 py-2.5 rounded-lg bg-cyan-600 text-white font-medium hover:bg-cyan-700 transition disabled:opacity-50"
+              >
+                {isSchedulingInterview ? 'Scheduling...' : 'Schedule Interview'}
               </button>
             </div>
           </div>
